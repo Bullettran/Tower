@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   AMBIENT_CONFIG,
+  ENEMY_CONFIG,
   MARKER_CONFIG,
   MATERIAL_CONFIG,
   PALETTE,
@@ -229,6 +230,35 @@ const MAT: Record<string, MatFactory> = {
       color: PALETTE.neonMagenta,
       transparent: true,
       opacity: 0.85,
+      depthWrite: false,
+    }),
+  /**
+   * Корпус врага (И1, арт §5.2): тёмная жесть #2A2E33, металлическая — «ржавый робот»
+   * читается силуэтом на фоне настила. Цвет инстанса — белый (урок Л1).
+   */
+  enemyBody: () =>
+    new THREE.MeshStandardMaterial({
+      color: PALETTE.roof,
+      metalness: 0.6,
+      roughness: 0.5,
+    }),
+  /**
+   * Экран-лицо врага (И1, арт §5.2): unlit — светится сам (исключение из §3.1, как окна).
+   * Малина и «помехи» уже в канва-текстуре enemyFace; instanceColor несёт яркость
+   * (SCREEN_GLOW > 1), материал остаётся белым-мультипликатором.
+   */
+  enemyScreen: () => new THREE.MeshBasicMaterial({ color: 0xffffff, map: getTex("enemyFace") }),
+  /** Наконечник антенны врага (И1): unlit, цвет целиком даёт instanceColor (малина × TIP_GLOW). */
+  enemyGlow: () => new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  /**
+   * Контактная тень врага (И1, арт §5.2): тёмное пятно под ногами — статичная теневая
+   * карта движущихся не рисует. depthWrite off: пятно не спорит с настилом за depth.
+   */
+  enemyShadow: () =>
+    new THREE.MeshBasicMaterial({
+      color: PALETTE.abyss,
+      transparent: true,
+      opacity: ENEMY_CONFIG.VIEW.SHADOW.opacity,
       depthWrite: false,
     }),
   /** Провода Л4 (арт §4.7): почти чёрные, матовые — силуэт на фоне неба/фасадов. */
@@ -552,7 +582,7 @@ export function cacheStats(): { geometries: number; materials: number; textures:
   return { geometries: geoCache.size, materials: matCache.size, textures: texCache.size };
 }
 
-/* ---------------- Канвас-текстуры (генерируются кодом, фототекстуры запрещены арт §3) ---------------- */
+/* ---------------- Канвас-текстуры (генерируются кодом, фототекстуры запрещены арт §3): рябь воды, спрайт пара, лицо врага (И1) ---------------- */
 
 /** Детерминированный PRNG текстур: рябь/глифы воспроизводимы между запусками. */
 function texRand(seed: number): () => number {
@@ -665,6 +695,43 @@ const TEX: Record<string, TexFactory> = {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
     return new THREE.CanvasTexture(canvas);
+  },
+  /**
+   * Лицо врага (И1, арт §5.2): тёмный экран, два глаза-точки и рот-полоска малины
+   * (#F03A8C), лёгкая рябь помех. 64² хватает: экран ≤0.2 м на экране игры.
+   * Рандом детерминированный (паттерн waterRipple) — рябь воспроизводима между прогонами.
+   */
+  enemyFace: () => {
+    const S = 64;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для enemyFace");
+    const rand = texRand(0xfa3e); // фиксированный сид: важна воспроизводимость скриншотов
+    // Фон — подложка экрана #0B0E12 (PALETTE.abyss; чистый чёрный запрещён арт §1.2).
+    ctx.fillStyle = hex(PALETTE.abyss);
+    ctx.fillRect(0, 0, S, S);
+    // Глаза-точки чуть выше середины, симметрично; малина — фракционный цвет врага (§1.2).
+    ctx.fillStyle = hex(PALETTE.neonMagenta);
+    const eyeY = Math.round(S * 0.42);
+    for (const ex of [Math.round(S * 0.33), Math.round(S * 0.67)]) {
+      ctx.beginPath();
+      ctx.arc(ex, eyeY, 5, 0, Math.PI * 2); // r 5 px при S=64: глаз читается с базового зума
+      ctx.fill();
+    }
+    // Рот-полоска: узкий прямоугольник ниже глаз — «усталый», без эмоций (арт §8-5).
+    const mouthW = Math.round(S * 0.44);
+    ctx.fillRect(Math.round((S - mouthW) / 2), Math.round(S * 0.66), mouthW, 4);
+    // Рябь помех: редкие тусклые штрихи — экран «шумит», как неисправная неоновая вывеска.
+    for (let i = 0; i < 24; i++) {
+      ctx.globalAlpha = 0.04 + rand() * 0.1;
+      ctx.fillRect(rand() * S, rand() * S, 2 + rand() * 4, 1);
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace; // цвета канвы заданы sRGB-hex палитры
+    return tex;
   },
 };
 
