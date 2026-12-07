@@ -1,0 +1,102 @@
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0e12;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#game-root {
+  position: fixed;
+  inset: 0;
+}
+
+#game-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+#ui-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#ui-overlay > * {
+  pointer-events: auto;
+}
+
+.game-hint {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  margin: 0;
+  color: #cde;
+  font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* --- TD-оверлей (Л1): титул/пауза/подсказки, стиль «планшет Диспетчера» (арт §7.1) --- */
+
+.td-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* полупрозрачная ночь: сцена просвечивает сквозь титул и паузу */
+  background: rgba(11, 14, 18, 0.55);
+  pointer-events: none; /* клики проходят к канвасу; интерактива в Л1 нет */
+}
+
+.td-panel {
+  background: rgba(11, 14, 18, 0.85);
+  border: 1px solid rgba(43, 232, 216, 0.35);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 24px rgba(43, 232, 216, 0.06),
+    0 8px 24px rgba(11, 14, 18, 0.4);
+  padding: 32px 48px;
+  text-align: center;
+  color: #e8e4d8;
+}
+
+.td-panel h1 {
+  margin: 0 0 12px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #2be8d8;
+}
+
+.td-sub {
+  margin: 0 0 20px;
+  font-size: 15px;
+  color: rgba(232, 228, 216, 0.6);
+}
+
+.td-key {
+  margin: 0;
+  font-size: 17px;
+  color: #ff9e3d;
+  letter-spacing: 0.08em;
+}
+
+.td-hintbar {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  display: none;
+  font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: rgba(232, 228, 216, 0.55);
+  background: rgba(11, 14, 18, 0.6);
+  border: 1px solid rgba(43, 232, 216, 0.2);
+  border-radius: 4px;
+  padding: 4px 10px;
+  pointer-events: none;
+}
