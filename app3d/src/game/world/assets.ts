@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   AMBIENT_CONFIG,
+  DECAL_CONFIG,
   ENEMY_CONFIG,
   MARKER_CONFIG,
   MATERIAL_CONFIG,
@@ -314,6 +315,50 @@ const MAT: Record<string, MatFactory> = {
    * янтарь × LANTERN_CONFIG.glow; «фонарик» без источника света (D9).
    */
   lanternGlow: () => new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  /**
+   * Декали (А2 §4.4–4.5): transparent-квады на 0.02 м от поверхности, depthWrite off.
+   * Ржавчина/мох/плющ/пятна поля — Standard (принимают свет), трафарет кошки —
+   * Basic (неоновый трафарет, цвет через instanceColor). Тексты в канвах запрещены.
+   */
+  decalRust: () =>
+    new THREE.MeshStandardMaterial({
+      map: getTex("decalRust"),
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.9,
+      metalness: 0.1,
+    }),
+  decalMoss: () =>
+    new THREE.MeshStandardMaterial({
+      map: getTex("decalMoss"),
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.95,
+      metalness: 0.0,
+    }),
+  decalCat: () =>
+    new THREE.MeshBasicMaterial({
+      map: getTex("decalCat"),
+      transparent: true,
+      depthWrite: false,
+    }),
+  decalIvy: () =>
+    new THREE.MeshStandardMaterial({
+      map: getTex("decalIvy"),
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.9,
+      metalness: 0.0,
+    }),
+  decalDeck: () =>
+    new THREE.MeshStandardMaterial({
+      map: getTex("decalDeck"),
+      transparent: true,
+      opacity: 0.25, // верх спеки А2 §4.5: пятна читаются, маршрут не спорит
+      depthWrite: false,
+      roughness: 1.0,
+      metalness: 0.0,
+    }),
   /**
    * Контактная тень врага (И1, арт §5.2): тёмное пятно под ногами — статичная теневая
    * карта движущихся не рисует. depthWrite off: пятно не спорит с настилом за depth.
@@ -929,6 +974,199 @@ const TEX: Record<string, TexFactory> = {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  },
+  /**
+   * Декаль «ржавые потёки» (А2 §4.4): прозрачный фон, вертикальные тёмно-ржавые
+   * потёки с градиентом (насыщенно у верха → прозрачно вниз), редкие капли.
+   * 256², детерминированный texRand, sRGB. Текстов нет (арт §7.5).
+   */
+  decalRust: () => {
+    const S = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для decalRust");
+    const rand = texRand(0xd2ca1);
+    for (let i = 0; i < 7; i++) {
+      const x = 20 + rand() * (S - 40);
+      const w = 6 + rand() * 14;
+      const h = 90 + rand() * 150;
+      const top = (rand() * 40) | 0;
+      // А2-приёмка: ржаво-ОРАНЖЕВЫЕ (rustLight-семейство) — читаются на тёмных фасадах;
+      // тёмные тона сливались с расшивкой.
+      const g = ctx.createLinearGradient(0, top, 0, top + h);
+      g.addColorStop(0, "rgba(176,106,64,0.72)"); // ржаво-оранжевый у источника
+      g.addColorStop(0.5, "rgba(160,90,54,0.4)");
+      g.addColorStop(1, "rgba(160,90,54,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x, top, w, h);
+      // Капля на конце потёка.
+      if (rand() < 0.5) {
+        ctx.fillStyle = "rgba(176,106,64,0.45)";
+        ctx.beginPath();
+        ctx.arc(x + w / 2, top + h, 2.5 + rand() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  },
+  /**
+   * Декаль «мох/копоть» (А2 §4.4): мягкие тёмные зелёно-серые пятна (радиальные
+   * градиенты), плотнее к низу канвы — у земли сырость. 256², texRand, sRGB.
+   */
+  decalMoss: () => {
+    const S = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для decalMoss");
+    const rand = texRand(0xd2ca2);
+    for (let i = 0; i < 11; i++) {
+      const x = 20 + rand() * (S - 40);
+      const y = S * 0.4 + rand() * S * 0.55; // ниже середины — сырость у земли
+      const r = 16 + rand() * 40;
+      // А2-приёмка: зеленее и СВЕТЛЕЕ — тёмный мох тонул в черноте фасада.
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, "rgba(84,110,66,0.55)");
+      g.addColorStop(0.7, "rgba(94,110,80,0.28)");
+      g.addColorStop(1, "rgba(94,110,80,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  },
+  /**
+   * Декаль «трафарет кошки» (А2 §4.4): белый КОНТУР сидящей кошки — цвет красит
+   * instanceColor (малиновый/бирюзовый, арт §1.2). Силуэт из дуг и треугольных ушей,
+   * БЕЗ текстов (арт §7.5). 256², контур lineWidth 7 + лёгкая заливка.
+   */
+  decalCat: () => {
+    const S = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для decalCat");
+    ctx.strokeStyle = "rgba(255,255,255,0.92)";
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    ctx.lineWidth = 7;
+    ctx.lineJoin = "round";
+    // Сидящая кошка: спина-дуга от головы вниз к основанию, грудь вертикально, хвост-крючок.
+    ctx.beginPath();
+    ctx.moveTo(96, 212); // основание слева
+    ctx.lineTo(96, 120); // грудь вверх
+    ctx.quadraticCurveTo(96, 76, 132, 72); // голова: лоб
+    ctx.lineTo(120, 44); // левое ухо
+    ctx.lineTo(142, 62); // между ушами
+    ctx.lineTo(150, 40); // правое ухо
+    ctx.lineTo(162, 74); // затылок
+    ctx.quadraticCurveTo(196, 110, 190, 150); // спина-дуга вниз
+    ctx.quadraticCurveTo(188, 196, 160, 212); // круп к основанию
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Хвост: изгиб от основания вправо-вверх.
+    ctx.beginPath();
+    ctx.moveTo(160, 212);
+    ctx.quadraticCurveTo(210, 214, 212, 168);
+    ctx.quadraticCurveTo(213, 146, 198, 138);
+    ctx.stroke();
+    // Усы: тонкие штрихи.
+    ctx.lineWidth = 3;
+    for (const dy of [-6, 0, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(88, 118 + dy);
+      ctx.lineTo(56, 112 + dy * 1.4);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  },
+  /**
+   * Декаль «плющ» (А2 §4.4): извилистая лоза с листьями-эллипсами зелёной
+   * 0x3a5a40-семейства. 256², texRand, sRGB, прозрачный фон.
+   */
+  decalIvy: () => {
+    const S = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для decalIvy");
+    const rand = texRand(0xd2ca4);
+    const greens = ["#3a5a40", "#4a6a4c", "#2e4a34", "#456a3e"];
+    // Стебель: извилистая вертикальная ломаная снизу вверх.
+    const pts: Array<[number, number]> = [];
+    let x = S * 0.5 + (rand() - 0.5) * 40;
+    for (let y = S; y >= 10; y -= 26) {
+      x += (rand() - 0.5) * 44;
+      x = Math.max(30, Math.min(S - 30, x));
+      pts.push([x, y]);
+    }
+    ctx.strokeStyle = "#2e4a34";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.stroke();
+    // Листья: эллипсы вдоль стебля, чередуя стороны.
+    for (let i = 0; i < pts.length * 2; i++) {
+      const [px, py] = pts[(i >> 1) % pts.length]!;
+      const side = i % 2 === 0 ? -1 : 1;
+      const lx = px + side * (12 + rand() * 14);
+      const ly = py + 6 + rand() * 12;
+      ctx.fillStyle = greens[(rand() * greens.length) | 0];
+      ctx.globalAlpha = 0.75 + rand() * 0.25;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, 7 + rand() * 7, 4 + rand() * 4, side * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  },
+  /**
+   * Декаль «пятно старости» на плитах (А2 §4.5): тёмные мягкие кляксы влаги
+   * (буро-зелёные радиальные градиенты) + мелкие брызги. Цвет квада тонит
+   * instanceColor. 256², texRand, sRGB, прозрачный фон.
+   */
+  decalDeck: () => {
+    const S = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для decalDeck");
+    const rand = texRand(0xd2ca5);
+    for (let i = 0; i < 5; i++) {
+      const x = 40 + rand() * (S - 80);
+      const y = 40 + rand() * (S - 80);
+      const r = 34 + rand() * 58;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, "rgba(18,14,12,0.75)"); // ядро влаги — заметно темнее плиты
+      g.addColorStop(0.65, "rgba(22,18,15,0.38)");
+      g.addColorStop(1, "rgba(22,18,15,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    // Брызги: мелкие капли вокруг.
+    for (let i = 0; i < 26; i++) {
+      ctx.globalAlpha = 0.12 + rand() * 0.2;
+      ctx.fillStyle = "#241e18";
+      const s = 1.5 + rand() * 3;
+      ctx.fillRect(rand() * S, rand() * S, s, s);
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   },
   /**

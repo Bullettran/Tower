@@ -39,6 +39,7 @@ import {
   type LevelMap,
 } from "../core/grid";
 import { getGeo, getMat, makeWiresGeo } from "./assets";
+import { buildFacadeDecals, buildDeckStains } from "./decals";
 import type { Vec3 } from "../types";
 
 /** Запись короба для пакетной инстанс-заливки. */
@@ -348,7 +349,8 @@ function buildPipes(level: LevelMap, rand: () => number, cyls: CylRec[]): void {
 
 /* ============================== 4. Корпуса, окна, вывески ============================== */
 
-interface Building {
+/** Корпус: центр (x,z), размеры (w,d,h), нормаль фасада к центру поля. */
+export interface Building {
   x: number; z: number; w: number; d: number; h: number;
   /** Нормаль фасада к центру поля: ось и знак. */
   nx: number; nz: number;
@@ -427,6 +429,29 @@ function buildCityRing(
   const signMeshes: THREE.InstancedMesh[] = [];
 
   const buildings = placeBuildings(rand);
+  // А2 §4.3: тёмные просветы северного ряда (владелец: «тёмные прямоугольники
+  // сверху») — будки-заполнители в зазорах ≥ 2.6 м (до 3 шт, не перекрывая корпуса).
+  {
+    const north = buildings.slice(0, 6).sort((a, b2) => a.x - b2.x);
+    let gaps = 0;
+    for (let i = 0; i + 1 < north.length && gaps < 3; i++) {
+      const a = north[i]!;
+      const b2 = north[i + 1]!;
+      const gap = b2.x - b2.w / 2 - (a.x + a.w / 2);
+      if (gap >= 2.6) {
+        buildings.push({
+          x: (a.x + a.w / 2 + b2.x - b2.w / 2) / 2,
+          z: a.z + (rand() - 0.5),
+          w: Math.min(2.4, gap - 0.3),
+          d: 2.2,
+          h: lerp(4, 7, rand()),
+          nx: 0,
+          nz: 1,
+        });
+        gaps++;
+      }
+    }
+  }
   // Точка первой янтарной вывески (заполняется в блоке вывесок) — для робота Л4.
   let amberSign: SignSpot | null = null;
 
@@ -1432,6 +1457,10 @@ export function buildCityKit(root: THREE.Group, level: LevelMap): CityLifeHandle
   buildRobots(level, buildings, amberSign, rand, rustBoxes, woodBoxes, screens, robotLife, flickerScreens);
   // А1: тёплые фонарики — добирают сид в конце сборки, раскладка прочих не меняется.
   buildLanterns(root, level, rand);
+  // А2: декали — ржавчина/мох/кошка/плющ на фасадах, пятна старости на плитах
+  // (свой сид в decals.ts: раскладка А1 не меняется).
+  buildFacadeDecals(root, buildings);
+  buildDeckStains(root, level);
 
   let rustMesh: THREE.InstancedMesh | null = null;
   if (rustBoxes.length > 0) {

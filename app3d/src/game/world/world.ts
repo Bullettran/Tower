@@ -11,7 +11,7 @@
  */
 
 import * as THREE from "three";
-import { GRID_CONFIG, LIGHT_CONFIG, PALETTE, WATER_CONFIG } from "../config";
+import { GRID_CONFIG, LIGHT_CONFIG, PALETTE, SOUTH_WALL_CONFIG, WATER_CONFIG } from "../config";
 import { CELL, cellToWorld, type LevelMap } from "../core/grid";
 import { getGeo, getMat } from "./assets";
 import { buildCityKit } from "./citykit";
@@ -179,6 +179,90 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
     worldRoot.add(exitRing);
   }
 
+  /* ---------------- А2: южный фасад поля — окна, нижний ярус «улица внизу» ---------------- */
+  {
+    const SW = SOUTH_WALL_CONFIG;
+    const randSouth = mulberry32(GRID_CONFIG.HEIGHT_SEED ^ 0xa217);
+
+    // Обшивка южной грани: кирпичный фасад (декоративный квад поверх deck-короба —
+    // геймплейные плиты не меняются, меняется ВИД ближней стены, §4.1 А2).
+    const wall = new THREE.Mesh(getGeo("wallPlane"), getMat("facadeBrick"));
+    wall.scale.set(SW.WALL_W, SW.WALL_H, 1);
+    wall.position.set(0, SW.WALL_Y_CENTER, SW.WALL_Z);
+    worldRoot.add(wall);
+
+    // Окна на южной грани палуб (z = +14 + отступ): тёплые, часть тёмных (§4.1).
+    const southWins = new THREE.InstancedMesh(
+      getGeo("wallPlane"),
+      getMat("window"),
+      SW.WINDOW_COUNT,
+    );
+    southWins.frustumCulled = false; // стена у ближнего края — culling по bounds не нужен
+    const amber = new THREE.Color(PALETTE.neonAmber);
+    const core = new THREE.Color(PALETTE.neonCore);
+    const tint = new THREE.Color();
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion(); // identity: wallPlane уже смотрит в +z
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    for (let i = 0; i < SW.WINDOW_COUNT; i++) {
+      const t = (i + 0.5) / SW.WINDOW_COUNT;
+      const x = -24 + t * 48 + (randSouth() - 0.5) * 1.6;
+      const y = SW.WINDOW_Y_MIN + randSouth() * (SW.WINDOW_Y_MAX - SW.WINDOW_Y_MIN);
+      pos.set(x, y, 14 + SW.WINDOW_OFF);
+      scl.set(SW.WINDOW_W, SW.WINDOW_H, 1);
+      m.compose(pos, q, scl);
+      southWins.setMatrixAt(i, m);
+      if (randSouth() < SW.WINDOW_DARK_RATIO) {
+        tint.setScalar(0.06); // тёмное стекло — ловит свет чуть-чуть (как на фасадах Л3)
+      } else {
+        tint.copy(amber).lerp(core, randSouth() * 0.3);
+      }
+      southWins.setColorAt(i, tint);
+    }
+    worldRoot.add(southWins);
+
+    // Нижний ярус «улица внизу»: тёмные короба южнее поля (ниже DECK_BOTTOM_Y).
+    // Материал — тёмный кирпич (А2: backdrop читался чёрной дырой, кирпич ловит
+    // тёплый point и даёт фактуру на крупном плане).
+    const tierYTop = SW.TIER_Y_TOP;
+    const tierH = SW.TIER_Y_TOP - SW.TIER_Y_BOTTOM;
+    const tiers = new THREE.InstancedMesh(getGeo("box"), getMat("facadeBrick"), SW.TIER_COUNT);
+    for (let i = 0; i < SW.TIER_COUNT; i++) {
+      const t = (i + 0.5) / SW.TIER_COUNT;
+      const x = SW.TIER_X[0] + t * (SW.TIER_X[1] - SW.TIER_X[0]) + (randSouth() - 0.5) * 2.5;
+      const z = SW.TIER_Z[0] + randSouth() * (SW.TIER_Z[1] - SW.TIER_Z[0]);
+      const w = SW.TIER_W[0] + randSouth() * (SW.TIER_W[1] - SW.TIER_W[0]);
+      const d = SW.TIER_D[0] + randSouth() * (SW.TIER_D[1] - SW.TIER_D[0]);
+      pos.set(x, tierYTop - tierH / 2, z);
+      scl.set(w, tierH, d);
+      m.compose(pos, q, scl);
+      tiers.setMatrixAt(i, m);
+    }
+    worldRoot.add(tiers);
+
+    // Окна яруса: тёплые редкие на южных гранях коробов — «обжитая улица внизу».
+    const tierWins = new THREE.InstancedMesh(
+      getGeo("wallPlane"),
+      getMat("window"),
+      SW.TIER_WINDOW_COUNT,
+    );
+    tierWins.frustumCulled = false;
+    for (let i = 0; i < SW.TIER_WINDOW_COUNT; i++) {
+      const tier = i % SW.TIER_COUNT;
+      const tt = (i + 0.5) / SW.TIER_WINDOW_COUNT;
+      const tx = SW.TIER_X[0] + ((tier + 0.5) / SW.TIER_COUNT) * (SW.TIER_X[1] - SW.TIER_X[0]);
+      const tz = SW.TIER_Z[0] + ((tier * 7 + 3) % 5) / 5 * (SW.TIER_Z[1] - SW.TIER_Z[0]);
+      pos.set(tx + (randSouth() - 0.5) * 3, tierYTop - 1.2 - (tt - 0.5) * 2.5, tz + 2.6 + SW.WINDOW_OFF);
+      scl.set(SW.WINDOW_W, SW.WINDOW_H, 1);
+      m.compose(pos, q, scl);
+      tierWins.setMatrixAt(i, m);
+      tint.copy(amber).lerp(core, randSouth() * 0.25);
+      tierWins.setColorAt(i, tint);
+    }
+    worldRoot.add(tierWins);
+  }
+
   /* ---------------- Маркеры площадок (И2: состояния + кольцо дальности в boot) ---------------- */
   const markers = new PadMarkers(worldRoot, level);
 
@@ -187,7 +271,7 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
 
   /* ---------------- Свет по D9: hemisphere + 1 directional (тень) + ≤3 point ---------------- */
   {
-    const hemi = new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, LIGHT_CONFIG.HEMI_INTENSITY);
+    const hemi = new THREE.HemisphereLight(PALETTE.hemiSky, LIGHT_CONFIG.HEMI_GROUND_COLOR, LIGHT_CONFIG.HEMI_INTENSITY);
     lightRig.add(hemi);
 
     // Равномерная заливка: без неё тёмные albedo палитры уходят в чёрный (см. комментарий в config).
@@ -214,15 +298,25 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
     lightRig.add(moon, moon.target);
 
     // Точечные неоновые акценты: «неон не светит дальше 2–3 м» (арт §3.2).
-    const mkPoint = (color: number, intensity: number, x: number, y: number, z: number) => {
-      const pl = new THREE.PointLight(color, intensity, LIGHT_CONFIG.POINT_DISTANCE, LIGHT_CONFIG.POINT_DECAY);
+    // А2: mkPoint принимает distance — у южной стены точка-акцент с широким радиусом.
+    const mkPoint = (
+      color: number,
+      intensity: number,
+      x: number,
+      y: number,
+      z: number,
+      distance: number = LIGHT_CONFIG.POINT_DISTANCE,
+    ) => {
+      const pl = new THREE.PointLight(color, intensity, distance, LIGHT_CONFIG.POINT_DECAY);
       pl.position.set(x, y, z);
       lightRig.add(pl);
     };
     // Над водой канала: +1.8 м от зеркала — светит на стены слота, но не уходит под воду.
     mkPoint(PALETTE.waterGlow, LIGHT_CONFIG.CANAL_LIGHT_INTENSITY, 1, WATER_CONFIG.LEVEL_Y + 1.8, 0);
-    cellToWorld({ col: 10, row: 3 }, p);
-    mkPoint(PALETTE.neonAmber, LIGHT_CONFIG.SIGN_LIGHT_INTENSITY, p.x, 1.6, p.z); // у янтарной вывески
+    // А2 §4.1 (вариант «б»): янтарная точка перенесена с северной вывески к южной
+    // стене поля — акцент в центре неосвещённого фасада (тёплое мытьё + groundColor);
+    // y = −3: светит и на стену, и на верх нижнего яруса «улица внизу».
+    mkPoint(PALETTE.neonAmber, LIGHT_CONFIG.SOUTH_LAMP_INTENSITY, 0, -4.5, 15.5, LIGHT_CONFIG.SOUTH_LAMP_DISTANCE);
     cellToWorld({ col: 2, row: 2 }, p);
     mkPoint(PALETTE.neonMagenta, LIGHT_CONFIG.SPAWN_LIGHT_INTENSITY, p.x, 1.4, p.z); // вход врагов
 
