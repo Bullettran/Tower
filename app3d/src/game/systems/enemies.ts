@@ -28,9 +28,11 @@ export interface EnemySystem {
   readonly list: readonly EnemyState[];
   /** Занять свободный слот и поставить врага на старт пути; -1 если пул исчерпан. */
   spawn(kind: string): number;
-  /** Продвинуть живых на dt: движение по пути, доворот курса, утечка на конце. */
+  /** Продвинуть живых на dt: движение по пути, доворот курса, утечка; умирающих — к освобождению. */
   update(dt: number): void;
-  /** Число живых врагов — без аллокаций (HUD/probe). */
+  /** Нанести урон врагу (снаряды — И2); смерть — один раз эмитит enemy_killed. */
+  damage(id: number, amount: number): void;
+  /** Число живых и не умирающих врагов — без аллокаций (HUD/probe, цели башен). */
   aliveCount(): number;
   /** Освободить все слоты (рестарт забега). */
   reset(): void;
@@ -66,6 +68,10 @@ export function createEnemySystem(level: LevelMap, bus: EventBus): EnemySystem {
       curZ: 0,
       prevHeading: 0,
       curHeading: 0,
+      dying: false,
+      deathTimer: 0,
+      flash: 0,
+      incoming: 0,
     };
   }
 
@@ -99,6 +105,10 @@ export function createEnemySystem(level: LevelMap, bus: EventBus): EnemySystem {
       e.prevDist = 0;
       e.speed = def.speed;
       e.slowUntil = 0; // замедление — И2+, пока всегда 0
+      e.dying = false;
+      e.deathTimer = 0;
+      e.flash = 0;
+      e.incoming = 0; // слот переиспользуется: хвост урона прошлой жизни не тянется
       // Старт: позиция и курс первой точки пути, prev* = cur* (первый кадр без рывка).
       samplePath(path, 0, sample);
       e.curX = sample.x;
@@ -125,6 +135,17 @@ export function createEnemySystem(level: LevelMap, bus: EventBus): EnemySystem {
         e.prevZ = e.curZ;
         e.prevHeading = e.curHeading;
         e.prevDist = e.distAlongPath;
+        if (e.dying) {
+          // Умирающий стоит на месте и не утечёт: слот освобождается после анимации (И2, §7).
+          e.deathTimer -= dt;
+          if (e.deathTimer <= 0) {
+            e.alive = false;
+            e.dying = false;
+          }
+          continue;
+        }
+        // Вспышка попадания гаснет со временем (у умирающего — не тикает, см. §7).
+        e.flash = e.flash > dt ? e.flash - dt : 0;
         e.distAlongPath += e.speed * dt;
         if (e.distAlongPath >= path.totalLength) {
           // Утечка: враг дошёл до выхода; слот освобождается, урон уходит в шину.
@@ -147,12 +168,36 @@ export function createEnemySystem(level: LevelMap, bus: EventBus): EnemySystem {
       }
     },
 
+    damage(id, amount) {
+      const e = list[id];
+      if (!e || !e.alive || e.dying) return; // мёртвому и умирающему урон не достаётся
+      e.hp -= amount;
+      e.flash = ENEMY_CONFIG.FLASH_TIME;
+      // Снаряд доставлен — он больше не «летит в этого врага»: иначе хвост урона
+      // навсегда блокирует цель для башен (§8 «без лишнего фокуса»).
+      e.incoming = e.incoming > amount ? e.incoming - amount : 0;
+      if (e.hp <= 0) {
+        e.hp = 0;
+        e.dying = true;
+        e.deathTimer = ENEMY_CONFIG.DEATH_TIME;
+        alive--; // умирающие не входят в aliveCount (цели/HUD)
+        bus.emit({ t: "enemy_killed", id: e.id, reward: typeDefs[e.kind]!.reward });
+      }
+    },
+
     aliveCount() {
       return alive;
     },
 
     reset() {
-      for (let i = 0; i < list.length; i++) list[i]!.alive = false;
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i]!;
+        e.alive = false;
+        e.dying = false;
+        e.deathTimer = 0;
+        e.flash = 0;
+        e.incoming = 0;
+      }
       alive = 0;
     },
   };

@@ -80,17 +80,58 @@ export interface EnemyState {
   /** Курс на прошлом/текущем шаге (рад): рендер доворачивает по кратчайшей дуге. */
   prevHeading: number;
   curHeading: number;
+  /** Идёт анимация смерти: не движется, не утечёт, не является целью (И2). */
+  dying: boolean;
+  /** Секунд до освобождения слота после смерти. */
+  deathTimer: number;
+  /** Секунд вспышки попадания (0 — нет). */
+  flash: number;
+  /** Урон снарядов, летящих в этого врага — «без лишнего фокуса» (И2, §8). */
+  incoming: number;
 }
 
-/** Логическое состояние башни (статична; поворот дула — чисто визуальный, в render). */
+/** Логическое состояние башни (И2, T9): позиция — мировые координаты центра площадки. */
 export interface TowerState {
   id: number;
   alive: boolean;
   cell: { col: number; row: number };
+  /** Ключ TOWER_CONFIG.TYPES («relay» в M1). */
+  kind: string;
+  /** Индекс площадки в level.pads — для маркеров (занята/свободна). */
+  padIndex: number;
+  /** Мировые координаты центра площадки. */
+  x: number;
+  z: number;
+  /** Курс головы на прошлом/текущем шаге (рад, atan2(dz, dx)) — рендер интерполирует. */
+  prevYaw: number;
+  yaw: number;
+  /** Секунд с последнего выстрела — источник анимации стрельбы (вспышка, откат). */
+  sinceShot: number;
   /** Секунд до следующего выстрела. */
   cooldown: number;
   /** id цели или -1. */
   targetId: number | -1;
+}
+
+/** Снаряд «мазок довода» (И2, T9): летит к текущей точке прицеливания цели. */
+export interface ProjectileState {
+  /** = индекс слота пула = индекс инстанса рендера. */
+  id: number;
+  alive: boolean;
+  /** Позиции на прошлом/текущем шаге — для интерполяции в render(alpha). */
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  curX: number;
+  curY: number;
+  curZ: number;
+  /** Единичный вектор полёта — ориентация капсюля в рендере. */
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  /** Цель: id врага; урон, доставляемый при попадании. */
+  targetId: number;
+  damage: number;
 }
 
 /** Одна запись очереди спавна волны. */
@@ -120,4 +161,6 @@ export interface RunState {
   spawnCursor: number;
   /** >0 — идёт пауза DEBUG_SQUAD.PAUSE до повтора отряда. */
   repause: number;
+  /** Убито врагов за забег (И2: награды за килл + HUD). */
+  kills: number;
 }

@@ -34,8 +34,13 @@ export class EnemyRenderer {
   private readonly shadow: THREE.InstancedMesh; // i — контактное пятно
   private readonly capacity: number;
 
+  // Последнее состояние цвета на слот: писать только при смене (§13).
+  private readonly flashState: Uint8Array; // 1 — вспышка попадания на корпусе/голове
+  private readonly fadeState: Uint8Array; // 1 — экран/наконечник гаснут (смерть)
+
   // Временные объекты рендера: в sync не аллоцируются (D1').
   private readonly baseMat = new THREE.Matrix4();
+  private readonly frameMat = new THREE.Matrix4();
   private readonly localMat = new THREE.Matrix4();
   private readonly rotAux = new THREE.Matrix4();
   private readonly partMat = new THREE.Matrix4();
@@ -62,6 +67,9 @@ export class EnemyRenderer {
     this.body.receiveShadow = true;
     this.hump.receiveShadow = true;
     this.limbs.receiveShadow = true;
+
+    this.flashState = new Uint8Array(capacity);
+    this.fadeState = new Uint8Array(capacity);
 
     // Цвета инстансов инициализированы сразу (урок Л1: «как есть» = белый) и больше
     // не меняются: вариативность врага не нужна, яркость акцентов — константы конфига.
@@ -101,12 +109,36 @@ export class EnemyRenderer {
   /** Только из render(alpha). Читает список врагов, пишет матрицы и цвета частей. */
   sync(list: readonly EnemyState[], alpha: number): void {
     const n = Math.min(list.length, this.capacity);
+    let flashDirty = false;
+    let fadeDirty = false;
     let anyAlive = false;
     for (let i = 0; i < n; i++) {
       const e = list[i]!;
       if (e.alive) {
         anyAlive = true;
         this.writeEnemy(e, alpha);
+        // Вспышка попадания (И2, §13): белый × FLASH_GAIN на корпус и голову,
+        // запись только на переходе состояния слота.
+        const flashOn = !e.dying && e.flash > 0;
+        if (flashOn !== (this.flashState[i] === 1)) {
+          this.flashState[i] = flashOn ? 1 : 0;
+          this.tmpColor.setScalar(flashOn ? ENEMY_CONFIG.FLASH_GAIN : 1);
+          this.body.setColorAt(i * 2, this.tmpColor);
+          this.body.setColorAt(i * 2 + 1, this.tmpColor);
+          flashDirty = true;
+        }
+        // Гашение экрана и наконечника при смерти: ×(1 − t); у живого — норма.
+        // Состояние 1 после смерти сбрасывается в первом кадре нового слота.
+        const fading = e.dying;
+        if (fading || this.fadeState[i] === 1) {
+          const t = fading ? 1 - e.deathTimer / ENEMY_CONFIG.DEATH_TIME : 0;
+          this.tmpColor.setScalar(ENEMY_CONFIG.VIEW.SCREEN_GLOW * (1 - t));
+          this.screen.setColorAt(i, this.tmpColor);
+          this.tmpColor.set(PALETTE.neonMagenta).multiplyScalar(ENEMY_CONFIG.VIEW.TIP_GLOW * (1 - t));
+          this.tip.setColorAt(i, this.tmpColor);
+          this.fadeState[i] = fading ? 1 : 0;
+          fadeDirty = true;
+        }
       } else {
         this.hideEnemy(i);
       }
@@ -125,6 +157,11 @@ export class EnemyRenderer {
     this.screen.instanceMatrix.needsUpdate = true;
     this.tip.instanceMatrix.needsUpdate = true;
     this.shadow.instanceMatrix.needsUpdate = true;
+    if (flashDirty && this.body.instanceColor) this.body.instanceColor.needsUpdate = true;
+    if (fadeDirty) {
+      if (this.screen.instanceColor) this.screen.instanceColor.needsUpdate = true;
+      if (this.tip.instanceColor) this.tip.instanceColor.needsUpdate = true;
+    }
   }
 
   /** Освободить инстанс-буферы и снять с графа; общие geo/mat живут в assets.ts. */
@@ -158,6 +195,16 @@ export class EnemyRenderer {
     this.tmpQuat.setFromAxisAngle(UP_AXIS, rotY);
     this.tmpScale.set(1, 1, 1);
     this.baseMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+
+    // Смерть (И2, §13): валится набок вокруг продольной оси (локальная Z) с
+    // замедлением к концу: угол = −90° × (1 − (1 − t)²), t = 1 − deathTimer/DEATH_TIME.
+    // Поза шага замирает сама: дистанция умирающего не меняется.
+    if (e.dying) {
+      const t = 1 - e.deathTimer / ENEMY_CONFIG.DEATH_TIME;
+      this.rotAux.makeRotationZ(-HALF_PI * (1 - (1 - t) * (1 - t)));
+      this.frameMat.multiplyMatrices(this.baseMat, this.rotAux);
+      this.baseMat.copy(this.frameMat);
+    }
 
     // Шаг: фаза = пройденные метры × STEP_RAD_PER_M — привязана к пути, не ко времени.
     const phase = dist * V.STEP_RAD_PER_M;

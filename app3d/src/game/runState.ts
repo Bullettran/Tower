@@ -23,6 +23,7 @@ export function createRunState(): RunState {
     spawnQueue: [],
     spawnCursor: 0,
     repause: 0,
+    kills: 0,
   };
 }
 
@@ -112,4 +113,5 @@ export function resetRun(run: RunState): void {
   run.spawnQueue.length = 0;
   run.spawnCursor = 0;
   run.repause = 0;
+  run.kills = 0;
 }

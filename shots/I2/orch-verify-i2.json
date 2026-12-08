@@ -1,0 +1,418 @@
+{
+  "errors": [],
+  "samples": {
+    "title": {
+      "drawCalls": 40,
+      "fps": 59.82053838484546
+    },
+    "battle": {
+      "last": {
+        "t": 16.3,
+        "kills": 10,
+        "credits": 80,
+        "enemies": 1,
+        "drawCalls": 51,
+        "projectiles": 1
+      },
+      "maxProjectiles": 1,
+      "samples": [
+        {
+          "t": 0.4,
+          "kills": 0,
+          "credits": 0,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 0.8,
+          "kills": 1,
+          "credits": 8,
+          "enemies": 0,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 1.2,
+          "kills": 1,
+          "credits": 8,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 1.6,
+          "kills": 1,
+          "credits": 8,
+          "enemies": 1,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 2,
+          "kills": 1,
+          "credits": 8,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 2.4,
+          "kills": 2,
+          "credits": 16,
+          "enemies": 0,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 2.8,
+          "kills": 2,
+          "credits": 16,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 3.3,
+          "kills": 2,
+          "credits": 16,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 3.7,
+          "kills": 2,
+          "credits": 16,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 4.1,
+          "kills": 3,
+          "credits": 24,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 4.5,
+          "kills": 3,
+          "credits": 24,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 4.9,
+          "kills": 3,
+          "credits": 24,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 5.3,
+          "kills": 3,
+          "credits": 24,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 5.7,
+          "kills": 4,
+          "credits": 32,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 6.1,
+          "kills": 4,
+          "credits": 32,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 6.5,
+          "kills": 4,
+          "credits": 32,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 6.9,
+          "kills": 4,
+          "credits": 32,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 7.3,
+          "kills": 5,
+          "credits": 40,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 7.7,
+          "kills": 5,
+          "credits": 40,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 8.2,
+          "kills": 5,
+          "credits": 40,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 8.6,
+          "kills": 6,
+          "credits": 48,
+          "enemies": 0,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 9,
+          "kills": 6,
+          "credits": 48,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 9.4,
+          "kills": 6,
+          "credits": 48,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 9.8,
+          "kills": 6,
+          "credits": 48,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 10.2,
+          "kills": 7,
+          "credits": 56,
+          "enemies": 0,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 10.6,
+          "kills": 7,
+          "credits": 56,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 11,
+          "kills": 7,
+          "credits": 56,
+          "enemies": 1,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 11.4,
+          "kills": 7,
+          "credits": 56,
+          "enemies": 1,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 11.8,
+          "kills": 8,
+          "credits": 64,
+          "enemies": 0,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 12.2,
+          "kills": 8,
+          "credits": 64,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 12.6,
+          "kills": 8,
+          "credits": 64,
+          "enemies": 1,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 13.1,
+          "kills": 8,
+          "credits": 64,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 13.5,
+          "kills": 9,
+          "credits": 72,
+          "enemies": 0,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 13.9,
+          "kills": 9,
+          "credits": 72,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 14.3,
+          "kills": 9,
+          "credits": 72,
+          "enemies": 1,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 14.7,
+          "kills": 9,
+          "credits": 72,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 15.1,
+          "kills": 10,
+          "credits": 80,
+          "enemies": 0,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 15.5,
+          "kills": 10,
+          "credits": 80,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        },
+        {
+          "t": 15.9,
+          "kills": 10,
+          "credits": 80,
+          "enemies": 1,
+          "drawCalls": 50,
+          "projectiles": 0
+        },
+        {
+          "t": 16.3,
+          "kills": 10,
+          "credits": 80,
+          "enemies": 1,
+          "drawCalls": 51,
+          "projectiles": 1
+        }
+      ]
+    },
+    "fps": 60.4,
+    "closeup": {
+      "towers": 2,
+      "credits": 40,
+      "kills": 5,
+      "enemies": 0,
+      "fps": 60.5
+    }
+  },
+  "checks": [
+    {
+      "name": "титул: башен нет, состояние title",
+      "ok": true,
+      "detail": "{\"state\":\"title\",\"towers\":0}"
+    },
+    {
+      "name": "титул: draw calls как в базовой линии (40)",
+      "ok": true,
+      "detail": "drawCalls=40"
+    },
+    {
+      "name": "постройка 1: башня на (3,1), кредиты 50",
+      "ok": true,
+      "detail": "towers=1 credits=50 cells=[3,1]"
+    },
+    {
+      "name": "постройка 2: башня на (5,1), кредиты 0",
+      "ok": true,
+      "detail": "towers=2 credits=0 cells=[3,1,5,1]"
+    },
+    {
+      "name": "towerCells: обе площадки ровно в ожидаемых местах",
+      "ok": true,
+      "detail": "[3,1,5,1]"
+    },
+    {
+      "name": "отказ: клик без кредитов — башня не построена (кадр снят сразу после клика)",
+      "ok": true,
+      "detail": "towers=2 credits=0"
+    },
+    {
+      "name": "клик по не-площадке ничего не строит",
+      "ok": true,
+      "detail": "towers=2"
+    },
+    {
+      "name": "бой: убийства идут, кредиты = 8 × убийства",
+      "ok": true,
+      "detail": "kills=10 credits=80"
+    },
+    {
+      "name": "бой: снаряды в полёте наблюдались",
+      "ok": true,
+      "detail": "максимум в полёте=1"
+    },
+    {
+      "name": "боевые draw calls: ≤ 60 и не растут с числом убитых",
+      "ok": true,
+      "detail": "диапазон 50–51: 51,50"
+    },
+    {
+      "name": "fps в бою ≥ 58",
+      "ok": true,
+      "detail": "fps=60.4"
+    },
+    {
+      "name": "пауза/продолжение работают",
+      "ok": true,
+      "detail": "paused=paused → playing"
+    },
+    {
+      "name": "крупный план: падение поймано в момент килла",
+      "ok": true,
+      "detail": "kills 0 → растёт, серия из 4 кадров"
+    }
+  ],
+  "failed": 0
+}

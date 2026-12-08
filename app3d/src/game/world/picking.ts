@@ -3,11 +3,16 @@
  *
  * Raycast НЕ по мешам города (там антенны/парапеты — промах сквозь декор, R-3D-3),
  * а на одну математическую плоскость палубы y=0: точка пересечения → worldToCell.
- * Пересчёт — только когда курсор сдвинулся (флаг dirty), не каждый кадр.
+ * Пересчёт — когда курсор сдвинулся ИЛИ камера изменилась (И2: при панораме
+ * с клавиатуры/драгом клетка под неподвижным курсором едет — иначе ховер
+ * отстаёт от мира). Камера сравнивается по matrixWorld — без аллокаций.
  */
 
 import * as THREE from "three";
 import { worldToCell, type GridCoord } from "../core/grid";
+
+/** Сколько элементов matrixWorld кэшируем для сравнения камер. */
+const CAM_CACHE = 16;
 
 export class GridPicker {
   private readonly ray = new THREE.Raycaster();
@@ -22,6 +27,9 @@ export class GridPicker {
   private clientY = 0;
   private dirty = false;
   private inside = false;
+  /** Кэш matrixWorld камеры: любое изменение = пересчёт клетки (И2, §15). */
+  private readonly camCache = new Float64Array(CAM_CACHE);
+  private camSeen = false;
 
   private readonly onPointerMove: (e: PointerEvent) => void;
   private readonly onPointerLeave: () => void;
@@ -46,11 +54,12 @@ export class GridPicker {
 
   /**
    * Клетка под курсором или null (вне поля / курсор ушёл с канваса).
-   * Пересчитывает raycast только если курсор двигался с прошлого вызова.
+   * Пересчитывает raycast, если курсор двигался или камера изменилась с прошлого вызова.
    * Возвращаемый объект переиспользуется — не хранить ссылку между кадрами.
    */
   hover(): GridCoord | null {
-    if (!this.dirty) return this.inside ? this.lastHover() : null;
+    const camMoved = this.cameraChanged();
+    if (!this.dirty && !camMoved) return this.inside ? this.lastHover() : null;
     this.dirty = false;
     if (!this.inside) {
       this.out.col = -1;
@@ -77,6 +86,27 @@ export class GridPicker {
     this.out.col = cell.col;
     this.out.row = cell.row;
     return this.out;
+  }
+
+  /** Сравнить matrixWorld с кэшем; несовпадение — обновить кэш, вернуть true. */
+  private cameraChanged(): boolean {
+    const te = this.camera.matrixWorld.elements;
+    let changed = false;
+    if (this.camSeen) {
+      for (let i = 0; i < CAM_CACHE; i++) {
+        if (this.camCache[i] !== te[i]) {
+          changed = true;
+          break;
+        }
+      }
+    } else {
+      changed = true; // первый вызов: кэш пуст — пересчитать и запомнить
+    }
+    if (changed) {
+      for (let i = 0; i < CAM_CACHE; i++) this.camCache[i] = te[i];
+      this.camSeen = true;
+    }
+    return changed;
   }
 
   private lastHover(): GridCoord | null {

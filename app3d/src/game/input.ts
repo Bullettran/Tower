@@ -41,6 +41,13 @@ export class Input {
   panY = 0;
   private rmbDown = false;
   private rmbDragAcc = 0;
+  /** Клик ЛКМ (И2, §15): точка нажатия и флаг «есть непоглощённый клик без драга». */
+  private lmbDown = false;
+  private lmbX = 0;
+  private lmbY = 0;
+  private clickX = 0;
+  private clickY = 0;
+  private clickPending = false;
   private held = new Set<string>();
   private touchMoveId: number | null = null;
   private touchAimId: number | null = null;
@@ -99,11 +106,29 @@ export class Input {
         this.rmbDown = true;
         this.rmbDragAcc = 0;
       }
+      // Клик ЛКМ (И2): запомнить точку нажатия — отпускание решит, клик это или драг.
+      if (e.button === 0) {
+        this.lmbDown = true;
+        this.lmbX = e.clientX;
+        this.lmbY = e.clientY;
+      }
     });
     on<MouseEvent>(window, "mouseup", (e) => {
       if (e.button === 2) {
         this.rmbDown = false;
         this.rmbDragAcc = 0;
+      }
+      if (e.button === 0 && this.lmbDown) {
+        this.lmbDown = false;
+        // Клик без драга: смещение от нажатия не больше порога по обеим осям.
+        if (
+          Math.abs(e.clientX - this.lmbX) <= INPUT_CONFIG.CLICK_DRAG_THRESHOLD_PX &&
+          Math.abs(e.clientY - this.lmbY) <= INPUT_CONFIG.CLICK_DRAG_THRESHOLD_PX
+        ) {
+          this.clickX = e.clientX;
+          this.clickY = e.clientY;
+          this.clickPending = true;
+        }
       }
     });
     on<TouchEvent>(target, "touchstart", (e) => this.onTouch(e, true), { passive: true });
@@ -167,6 +192,8 @@ export class Input {
     this.panY = 0;
     this.rmbDown = false;
     this.rmbDragAcc = 0;
+    this.lmbDown = false;
+    this.clickPending = false; // зажатый клик уходит вместе с фокусом
     this.recomputeAxes();
   }
 
@@ -203,6 +230,18 @@ export class Input {
     const has = this.actions.has(code);
     if (has) this.actions.delete(code);
     return has;
+  }
+
+  /**
+   * Клик ЛКМ без драга (И2): забрать координаты последнего клика в `out` и погасить флаг.
+   * @returns был ли клик с прошлого вызова.
+   */
+  consumeClick(out: { x: number; y: number }): boolean {
+    if (!this.clickPending) return false;
+    this.clickPending = false;
+    out.x = this.clickX;
+    out.y = this.clickY;
+    return true;
   }
 }
 

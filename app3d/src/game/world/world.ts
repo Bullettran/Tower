@@ -16,14 +16,13 @@ import { CELL, cellToWorld, type LevelMap } from "../core/grid";
 import { getGeo, getMat } from "./assets";
 import { buildCityKit } from "./citykit";
 import { SceneLife } from "./life";
-import { HoverHighlight, PadMarkers } from "./markers";
+import { PadMarkers } from "./markers";
 import type { Vec3 } from "../types";
 
 export interface World {
   /** Корень статичного мира (D1'). */
   readonly worldRoot: THREE.Group;
   readonly markers: PadMarkers;
-  readonly hover: HoverHighlight;
   /** Логика мира (пульс маркеров, жизнь сцены Л5 копят время). Только из update(1/60). */
   update(dt: number): void;
   /** Применить визуальные состояния. Только из render(alpha). */
@@ -174,15 +173,14 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
     spawnRing.position.set(start.x, 0.03, start.z);
     worldRoot.add(spawnRing);
     const end = level.path.points[level.path.points.length - 1]!;
-    const exitRing = new THREE.Mesh(getGeo("padRing"), getMat("markerRing"));
+    const exitRing = new THREE.Mesh(getGeo("padRing"), getMat("exitMarker"));
     exitRing.scale.setScalar(1.2);
     exitRing.position.set(end.x, 0.03, end.z);
     worldRoot.add(exitRing);
   }
 
-  /* ---------------- Маркеры площадок и ховер ---------------- */
+  /* ---------------- Маркеры площадок (И2: состояния + кольцо дальности в boot) ---------------- */
   const markers = new PadMarkers(worldRoot, level);
-  const hover = new HoverHighlight(worldRoot);
 
   /* ---------------- Л5 «Жизнь сцены»: мерцание, пар, вода, туман, качка, дыхание ---------------- */
   const life = new SceneLife(scene, cityHandles);
@@ -236,7 +234,6 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
   return {
     worldRoot,
     markers,
-    hover,
     update(dt) {
       markers.update(dt);
       life.update(dt);
@@ -251,7 +248,6 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
     },
     dispose() {
       markers.dispose();
-      hover.dispose();
       life.dispose();
       // Меши используют общие geo/mat из assets.ts — их выгружает disposeAll() сессии,
       // здесь только снимаем с графа и освобождаем instanced-буферы.

@@ -22,14 +22,27 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GameLoop } from "./engine";
 import { GameStateMachine, type GameState } from "./state";
 import { Input } from "./input";
-import { CAMERA_CONFIG, ENEMY_CONFIG, LIGHT_CONFIG, PALETTE, QUALITY } from "./config";
+import {
+  CAMERA_CONFIG,
+  ENEMY_CONFIG,
+  LIGHT_CONFIG,
+  PALETTE,
+  PROJECTILE_CONFIG,
+  QUALITY,
+  TOWER_CONFIG,
+} from "./config";
 import { cellToWorld } from "./core/grid";
 import { EventBus } from "./core/events";
-import { createRunState, loseLife, resetRun, startDebugSquad, updateRun } from "./runState";
+import { addCredits, createRunState, loseLife, resetRun, spendCredits, startDebugSquad, updateRun } from "./runState";
 import { createEnemySystem } from "./systems/enemies";
+import { createTowerSystem } from "./systems/towers";
+import { createProjectileSystem } from "./systems/projectiles";
 import { EnemyRenderer } from "./actors/enemyRenderer";
+import { TowerRenderer } from "./actors/towerRenderer";
+import { ProjectileRenderer } from "./actors/projectileRenderer";
 import { loadLevel1 } from "./world/level1";
 import { buildWorld } from "./world/world";
+import { RangeRing } from "./world/markers";
 import { TDCamera } from "./world/camera";
 import { GridPicker } from "./world/picking";
 import { disposeAll } from "./world/assets";
@@ -52,6 +65,20 @@ declare global {
       state: GameState;
       /** И1: ведущий враг {x,y,z,dist} или null, если врагов нет. */
       lead: { x: number; y: number; z: number; dist: number } | null;
+      /** И2: кредиты забега. */
+      credits: number;
+      /** И2: убито врагов. */
+      kills: number;
+      /** И2: построено башен. */
+      towers: number;
+      /** И2: клетки построенных башен, плоский список [col, row, col, row, …]. */
+      towerCells: number[];
+      /** И2: снарядов в полёте. */
+      projectiles: number;
+      /** И2: позиция камеры (для проекции мировых точек в скриптах приёмки). */
+      camX: number;
+      camY: number;
+      camZ: number;
     };
     /** Readiness signal — the self-check waits for it before screenshotting/asserting. */
     __GAME_READY__?: boolean;
@@ -63,12 +90,14 @@ let session: { dispose: () => void } | null = null;
 /** DOM-оверлей цикла title/pause/gameover + HUD забега (D10: весь текст — DOM, не WebGL). */
 function createOverlay(root: HTMLElement): {
   setState(s: GameState): void;
-  /** Записать все три числа HUD (старт забега). */
-  hud(lives: number, credits: number, enemies: number): void;
+  /** Записать все числа HUD (старт забега). */
+  hud(lives: number, credits: number, enemies: number, towers: number, kills: number): void;
   /** Точечные апдейты — только по событиям шины, не каждый кадр (§10 спеки И1). */
   hudLives(v: number): void;
   hudCredits(v: number): void;
   hudEnemies(n: number): void;
+  hudTowers(n: number): void;
+  hudKills(n: number): void;
   /** Заполнить строку утечек на экране поражения. */
   showGameOver(leaked: number): void;
   dispose(): void;
@@ -100,21 +129,27 @@ function createOverlay(root: HTMLElement): {
     `</div>`;
   const leakLine = gameover.querySelector(".td-gameover-leak")!;
 
-  // HUD И1 (арт §7): панель слева сверху. Числа в разметке — заглушки: до Space панель
-  // скрыта, а startRun() перезаписывает их значениями конфига до показа.
+  // HUD И1+И2 (арт §7): панель слева сверху. Числа в разметке — заглушки: до Space панель
+  // скрыта, а startRun() перезаписывает их значениями конфига до показа. Обновление —
+  // только по событиям шины (не каждый кадр).
   const hud = document.createElement("div");
   hud.className = "td-hud";
   hud.innerHTML =
     `<div class="td-hud-row"><span class="td-hud-label">ЖИЗНИ</span><span class="td-hud-value td-hud-lives">0</span></div>` +
     `<div class="td-hud-row"><span class="td-hud-label">КРЕДИТЫ</span><span class="td-hud-value td-hud-credits">0</span></div>` +
-    `<div class="td-hud-row"><span class="td-hud-label">ВРАГОВ</span><span class="td-hud-value td-hud-enemies">0</span></div>`;
+    `<div class="td-hud-row"><span class="td-hud-label">ВРАГОВ</span><span class="td-hud-value td-hud-enemies">0</span></div>` +
+    `<div class="td-hud-row"><span class="td-hud-label">БАШНИ</span><span class="td-hud-value td-hud-towers">0</span></div>` +
+    `<div class="td-hud-row"><span class="td-hud-label">УБИТО</span><span class="td-hud-value td-hud-kills">0</span></div>`;
   const livesEl = hud.querySelector(".td-hud-lives")!;
   const creditsEl = hud.querySelector(".td-hud-credits")!;
   const enemiesEl = hud.querySelector(".td-hud-enemies")!;
+  const towersEl = hud.querySelector(".td-hud-towers")!;
+  const killsEl = hud.querySelector(".td-hud-kills")!;
 
   const hint = document.createElement("div");
   hint.className = "td-hintbar";
-  hint.textContent = "ПКМ — обзор · WASD — сдвиг камеры · колесо — зум · Esc — пауза";
+  hint.textContent =
+    "ПКМ — обзор · WASD — сдвиг камеры · колесо — зум · Esc — пауза · ЛКМ по площадке — башня (50)";
 
   root.append(title, pause, gameover, hud, hint);
 
@@ -127,10 +162,12 @@ function createOverlay(root: HTMLElement): {
       // HUD виден только в бою и на паузе (§10 спеки И1).
       hud.style.display = s === "playing" || s === "paused" ? "block" : "none";
     },
-    hud(lives, credits, enemies) {
+    hud(lives, credits, enemies, towers, kills) {
       livesEl.textContent = String(lives);
       creditsEl.textContent = String(credits);
       enemiesEl.textContent = String(enemies);
+      towersEl.textContent = String(towers);
+      killsEl.textContent = String(kills);
     },
     hudLives(v) {
       livesEl.textContent = String(v);
@@ -140,6 +177,12 @@ function createOverlay(root: HTMLElement): {
     },
     hudEnemies(n) {
       enemiesEl.textContent = String(n);
+    },
+    hudTowers(n) {
+      towersEl.textContent = String(n);
+    },
+    hudKills(n) {
+      killsEl.textContent = String(n);
     },
     showGameOver(leaked) {
       leakLine.textContent = `До выхода добрались: ${leaked}`;
@@ -227,26 +270,57 @@ export function startGame(canvas: HTMLCanvasElement): void {
   const bus = new EventBus();
   const run = createRunState();
   const enemies = createEnemySystem(level, bus);
+  const towers = createTowerSystem(level, bus);
+  const projectiles = createProjectileSystem();
   const actorRoot = new THREE.Group();
   actorRoot.name = "actorRoot";
   scene.add(actorRoot);
   const enemyRenderer = new EnemyRenderer(actorRoot, ENEMY_CONFIG.POOL_SIZE);
+  const towerRenderer = new TowerRenderer(actorRoot, TOWER_CONFIG.MAX);
+  const projectileRenderer = new ProjectileRenderer(actorRoot, PROJECTILE_CONFIG.POOL_SIZE);
+  const rangeRing = new RangeRing(actorRoot);
 
   /** Колбэк спавна для updateRun: создан один раз, в update не аллоцируется (D1'). */
   const spawnOne = (kind: string): void => {
     enemies.spawn(kind);
   };
 
-  /** Новый забег: полный сброс состояния, поля и врагов (рестарт и первый старт — один путь). */
+  /**
+   * Выстрел башни (И2, §16): boot — оркестратор, системы друг друга не знают.
+   * Снаряд в пул; урон в полёте помечается цели (incoming) — «без лишнего фокуса» §8.
+   * Если пул отказал (-1), incoming не пишется: урон, которого не летит, не помечают.
+   */
+  const fire = (x: number, y: number, z: number, targetId: number, damage: number): void => {
+    const p = projectiles.fire(x, y, z, targetId, damage);
+    if (p >= 0) {
+      const e = enemies.list[targetId];
+      if (e) e.incoming += damage;
+    }
+  };
+  /** Попадание снаряда → урон врагу (событие enemy_killed — уже в enemies.damage). */
+  const onHit = (targetId: number, damage: number): void => {
+    enemies.damage(targetId, damage);
+  };
+
+  /** Переиспользуемая точка клика для input.consumeClick — без аллокаций (D1'). */
+  const clickPos = { x: 0, y: 0 };
+
+  /** Новый забег: полный сброс состояния, поля, врагов, башен, снарядов, маркеров. */
   const startRun = (): void => {
     resetRun(run);
     startDebugSquad(run);
     enemies.reset();
+    towers.reset();
+    projectiles.reset();
     enemyRenderer.reset();
-    overlay.hud(run.lives, run.credits, 0);
+    towerRenderer.reset();
+    projectileRenderer.reset();
+    world.markers.reset();
+    rangeRing.hide();
+    overlay.hud(run.lives, run.credits, 0, 0, 0);
   };
 
-  // Шина И1: утечка → жизни/экран поражения; события → HUD (только по событиям).
+  // Шина И1+И2: утечка → жизни/экран поражения; килл → кредиты; башни → маркеры и HUD.
   const offs = [
     bus.on("lives_changed", (e) => overlay.hudLives(e.value)),
     bus.on("credits_changed", (e) => overlay.hudCredits(e.value)),
@@ -255,6 +329,19 @@ export function startGame(canvas: HTMLCanvasElement): void {
       run.leaked++;
       overlay.hudEnemies(enemies.aliveCount());
       loseLife(run, e.damage, bus);
+    }),
+    bus.on("enemy_killed", (e) => {
+      addCredits(run, e.reward, bus);
+      run.kills += 1;
+      overlay.hudEnemies(enemies.aliveCount());
+      overlay.hudKills(run.kills);
+    }),
+    bus.on("tower_built", (e) => {
+      world.markers.setOccupied(towers.padIndexAt(e.cell), true);
+      overlay.hudTowers(towers.count());
+    }),
+    bus.on("tower_build_denied", (e) => {
+      world.markers.deny(towers.padIndexAt(e.cell)); // малиновая вспышка отказа (§14)
     }),
     bus.on("game_lost", () => {
       overlay.showGameOver(run.leaked);
@@ -291,9 +378,28 @@ export function startGame(canvas: HTMLCanvasElement): void {
           const k = CAMERA_CONFIG.PAN_DRAG_METERS_PER_PX;
           cameraRig.pan(-drag.x * k, -drag.y * k);
         }
+        // И2 (§16): клик ЛКМ → постройка на свободной площадке. Клетка — та же, что
+        // подсвечена ховером (курсор не двигался между кликом и этим кадром).
+        if (input.consumeClick(clickPos)) {
+          const cell = picker.hover();
+          const idx = cell ? towers.padIndexAt(cell) : -1;
+          if (cell && idx >= 0 && towers.isPadFree(cell)) {
+            if (spendCredits(run, TOWER_CONFIG.TYPES.relay.cost, bus)) {
+              towers.build(cell);
+            } else {
+              bus.emit({
+                t: "tower_build_denied",
+                cell: { col: cell.col, row: cell.row },
+                reason: "нет кредитов",
+              });
+            }
+          }
+        }
         // И1: забег и враги тикают только в playing — пауза замораживает бой (D7).
         updateRun(run, dt, spawnOne);
         enemies.update(dt);
+        towers.update(dt, enemies.list, fire);
+        projectiles.update(dt, enemies.list, onHit);
         world.update(dt);
         cameraRig.update(dt);
       } else if (fsm.is("paused")) {
@@ -309,21 +415,29 @@ export function startGame(canvas: HTMLCanvasElement): void {
       if (fsm.is("title")) cameraRig.update(dt);
     },
     render: (alpha) => {
-      // Ховер-подсветка клетки (T6-упрощённо): пересчёт только когда двигался курсор.
-      if (fsm.is("playing")) {
-        const cell = picker.hover();
-        if (cell && level.cellAt(cell) !== "void") {
-          cellToWorld(cell, probeTarget); // переиспользуемый Vec3 — без аллокаций
-          world.hover.showAt(probeTarget.x, level.deckHeightAt(cell), probeTarget.z);
-        } else {
-          world.hover.hide();
-        }
-      } else {
-        world.hover.hide();
-      }
-
       // И1: враги пишут матрицы только здесь, в render(alpha) — интерполяция prev → cur.
       enemyRenderer.sync(enemies.list, alpha);
+      // И2: башни (головы, вспышки, откат) и снаряды — тоже только в render.
+      towerRenderer.sync(towers.list, alpha);
+      projectileRenderer.sync(projectiles.list, alpha);
+
+      // Ховер площадки (И2, §14): маркер — янтарный контур, кольцо дальности.
+      // Только в playing; вне боя — маркеры в покое, кольцо скрыто.
+      if (fsm.is("playing")) {
+        const cell = picker.hover();
+        const idx = cell ? towers.padIndexAt(cell) : -1;
+        if (cell && idx >= 0) {
+          world.markers.setHover(idx);
+          cellToWorld(cell, probeTarget);
+          rangeRing.showAt(probeTarget.x, probeTarget.z, TOWER_CONFIG.TYPES.relay.range);
+        } else {
+          world.markers.clearHover();
+          rangeRing.hide();
+        }
+      } else {
+        world.markers.clearHover();
+        rangeRing.hide();
+      }
       world.applyVisuals();
       if (composer) {
         renderer.info.reset(); // честные drawCalls за весь кадр (см. комментарий к composer)
@@ -376,6 +490,18 @@ export function startGame(canvas: HTMLCanvasElement): void {
       lead: lead
         ? { x: lead.curX, y: lead.curY, z: lead.curZ, dist: lead.distAlongPath }
         : null,
+      credits: run.credits,
+      kills: run.kills,
+      towers: towers.count(),
+      // Плоский список клеток построенных башен; probe зовут редко — литерал допустим.
+      towerCells: towers.list.reduce<number[]>((acc, t) => {
+        if (t.alive) acc.push(t.cell.col, t.cell.row);
+        return acc;
+      }, []),
+      projectiles: projectiles.count(),
+      camX: cameraRig.camera.position.x,
+      camY: cameraRig.camera.position.y,
+      camZ: cameraRig.camera.position.z,
     };
   };
 
@@ -388,6 +514,9 @@ export function startGame(canvas: HTMLCanvasElement): void {
       bus.clear();
       overlay.dispose();
       enemyRenderer.dispose(); // инстанс-буферы врагов (И1)
+      towerRenderer.dispose(); // инстанс-буферы башен (И2)
+      projectileRenderer.dispose(); // инстанс-буфер снарядов (И2)
+      rangeRing.dispose(); // кольцо дальности (И2)
       picker.dispose();
       input.dispose();
       cameraRig.detach();

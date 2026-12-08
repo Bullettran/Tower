@@ -89,4 +89,12 @@ describe("runState (И1 T7)", () => {
     expect(run.spawnCursor).toBe(0);
     expect(run.repause).toBe(0);
   });
+
+  it("kills копятся в забеге и обнуляются при сбросе (И2 §10)", () => {
+    const run = createRunState();
+    expect(run.kills).toBe(0);
+    run.kills = 3;
+    resetRun(run);
+    expect(run.kills).toBe(0);
+  });
 });

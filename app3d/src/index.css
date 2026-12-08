@@ -32,6 +32,12 @@ html, body, #root {
   pointer-events: auto;
 }
 
+/* И2 (§15): полноэкранные .td-screen не перехватывают клики — иначе ЛКМ по площадке
+   попадает в оверлей, а не в канвас (правило #ui-overlay > * выше бьёт класс). */
+#ui-overlay > .td-screen {
+  pointer-events: none;
+}
+
 .game-hint {
   position: absolute;
   top: 12px;
@@ -141,7 +147,9 @@ html, body, #root {
   color: #ff9e3d; /* ресурсы — янтарь (арт §1.2) */
 }
 
-.td-hud-enemies {
+.td-hud-enemies,
+.td-hud-towers,
+.td-hud-kills {
   color: rgba(232, 228, 216, 0.85); /* вторичный текст */
 }
 

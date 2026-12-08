@@ -1,7 +1,8 @@
 /**
- * systems/enemies.test.ts — юнит-тесты пула врагов (T8, И1 §11), путь — loadLevel1():
- * спавн на старте пути, dist = speed·t, утечка с leakDamage, потолок пула,
- * ярусный мостик (curY > 0), лимит скорости поворота, reset, стабильность пула.
+ * systems/enemies.test.ts — юнит-тесты пула врагов (T8, И1 §11 + урон/смерть И2 §7),
+ * путь — loadLevel1(): спавн на старте пути, dist = speed·t, утечка с leakDamage,
+ * потолок пула, ярусный мостик (curY > 0), лимит скорости поворота, reset,
+ * стабильность пула, урон/вспышка/enemy_killed/умирающий/освобождение слота.
  */
 
 import { describe, expect, it } from "vitest";
@@ -18,9 +19,11 @@ function makeSystem() {
   const bus = new EventBus();
   const spawned: number[] = [];
   const leaked: Array<{ id: number; damage: number }> = [];
+  const killed: Array<{ id: number; reward: number }> = [];
   bus.on("enemy_spawned", (e) => spawned.push(e.id));
   bus.on("enemy_leaked", (e) => leaked.push({ id: e.id, damage: e.damage }));
-  return { sys: createEnemySystem(loadLevel1(), bus), spawned, leaked };
+  bus.on("enemy_killed", (e) => killed.push({ id: e.id, reward: e.reward }));
+  return { sys: createEnemySystem(loadLevel1(), bus), spawned, leaked, killed };
 }
 
 describe("enemies (И1 T8)", () => {
@@ -138,5 +141,86 @@ describe("enemies (И1 T8)", () => {
     for (let i = 0; i < 300; i++) sys.spawn("grunt"); // после POOL_SIZE — тихий отказ -1
     for (let i = 0; i < 10; i++) sys.update(STEP);
     expect(sys.list).toHaveLength(ENEMY_CONFIG.POOL_SIZE);
+  });
+
+  it("урон списывает hp и ставит вспышку (И2)", () => {
+    const { sys } = makeSystem();
+    sys.spawn("grunt");
+    const e = sys.list[0]!;
+    const hp0 = e.hp;
+    sys.damage(0, 10);
+    expect(e.hp).toBe(hp0 - 10);
+    expect(e.flash).toBe(ENEMY_CONFIG.FLASH_TIME);
+    expect(e.alive).toBe(true);
+    expect(e.dying).toBe(false);
+  });
+
+  it("убийство эмитит enemy_killed ровно один раз с наградой типа (И2)", () => {
+    const { sys, killed } = makeSystem();
+    const reward = ENEMY_CONFIG.TYPES.grunt.reward;
+    sys.spawn("grunt");
+    sys.damage(0, 10); // первое попадание
+    sys.damage(0, 999); // добивающий удар
+    const e = sys.list[0]!;
+    expect(e.hp).toBe(0);
+    expect(e.dying).toBe(true);
+    expect(e.alive).toBe(true); // слот ещё занят анимацией смерти
+    sys.damage(0, 10); // урон по умирающему — тишина
+    sys.update(STEP); // умирающий: таймер тикает, эмиссий нет
+    expect(killed).toEqual([{ id: 0, reward }]);
+  });
+
+  it("умирающий не движется, не утекает и не входит в aliveCount() (И2)", () => {
+    const { sys, leaked } = makeSystem();
+    const path = loadLevel1().path;
+    sys.spawn("grunt");
+    const e = sys.list[0]!;
+    e.distAlongPath = path.totalLength - 0.01;
+    sys.damage(0, 999); // смерть прямо перед выходом
+    expect(sys.aliveCount()).toBe(0);
+    const x0 = e.curX;
+    const z0 = e.curZ;
+    // Один шаг 0.2 с < DEATH_TIME 0.3: умирающий ещё держит слот, стоит и не утекает.
+    sys.update(0.2);
+    expect(e.dying).toBe(true);
+    expect(e.curX).toBe(x0);
+    expect(e.curZ).toBe(z0);
+    expect(e.distAlongPath).toBe(path.totalLength - 0.01);
+    expect(leaked).toHaveLength(0);
+    // Второй шаг добивает таймер (0.2 + 0.2 > 0.3): слот освобождён, утечки по-прежнему нет.
+    sys.update(0.2);
+    expect(e.dying).toBe(false);
+    expect(e.alive).toBe(false);
+    expect(leaked).toHaveLength(0);
+  });
+
+  it("слот освобождается через DEATH_TIME и может быть занят заново (И2)", () => {
+    const { sys } = makeSystem();
+    sys.spawn("grunt");
+    sys.damage(0, 999);
+    let t = 0;
+    while (sys.list[0]!.dying && t < 1) {
+      sys.update(STEP);
+      t += STEP;
+    }
+    expect(sys.list[0]!.dying).toBe(false);
+    expect(sys.list[0]!.alive).toBe(false);
+    const id = sys.spawn("grunt");
+    expect(id).toBe(0); // слот переиспользуется
+    expect(sys.aliveCount()).toBe(1);
+    expect(sys.list[0]!.incoming).toBe(0);
+    expect(sys.list[0]!.flash).toBe(0);
+  });
+
+  it("урон по умирающему и по мёртвому игнорируется (И2)", () => {
+    const { sys, killed } = makeSystem();
+    sys.spawn("grunt");
+    sys.damage(0, 999);
+    expect(killed).toHaveLength(1);
+    sys.damage(0, 999); // умирающему
+    sys.update(1); // дотекает до освобождения
+    sys.damage(0, 999); // мёртвому (слот свободен)
+    sys.damage(5, 10); // несуществующий id
+    expect(killed).toHaveLength(1);
   });
 });

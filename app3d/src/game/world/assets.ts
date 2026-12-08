@@ -18,8 +18,10 @@ import {
   MATERIAL_CONFIG,
   PALETTE,
   PLANT_CONFIG,
+  PROJECTILE_CONFIG,
   STEAM_CONFIG,
   TEXTURE_CONFIG,
+  TOWER_CONFIG,
   WATER_CONFIG,
   WIRE_CONFIG,
 } from "../config";
@@ -72,6 +74,36 @@ const GEO: Record<string, GeoFactory> = {
   /** Полупрозрачная заливка маркера площадки, плоская в XZ (арт §6). */
   padFill: () => {
     const g = new THREE.CircleGeometry(MARKER_CONFIG.FILL_RADIUS, 6);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  },
+  /**
+   * Обод-кольцо башни (И2, арт §5.1): торус радиуса RING с трубкой RING.tube,
+   * горизонтально на корпусе.
+   */
+  towerRing: () => {
+    const g = new THREE.TorusGeometry(
+      TOWER_CONFIG.VIEW.RING.radius,
+      TOWER_CONFIG.VIEW.RING.tube,
+      8,
+      24,
+    );
+    g.rotateX(Math.PI / 2); // торус по умолчанию в XY — кладём горизонтально
+    return g;
+  },
+  /** Линза башни (И2): единичная сфера — радиус задаёт масштаб инстанса. */
+  lens: () => new THREE.SphereGeometry(1, 12, 8),
+  /** Снаряд «мазок» (И2, арт §5.3): капсюль осью вдоль Y, ориентирует инстанс. */
+  capsule: () =>
+    new THREE.CapsuleGeometry(
+      PROJECTILE_CONFIG.VIEW.radius,
+      PROJECTILE_CONFIG.VIEW.length,
+      4,
+      8,
+    ),
+  /** Кольцо дальности башни (И2, арт §6): тонкое кольцо r≈1 в XZ, масштаб — радиус дальности. */
+  rangeRing: () => {
+    const g = new THREE.RingGeometry(0.97, 1.0, 64);
     g.rotateX(-Math.PI / 2);
     return g;
   },
@@ -200,13 +232,24 @@ const MAT: Record<string, MatFactory> = {
     }),
   /**
    * Контур маркера площадки: unlit (исключение из §3.1, арт §6).
-   * Пульс — через instanceColor (яркость), материал общий для всех инстансов.
+   * Пульс и ВСЕ состояния (И2: свободна/ховер/занята/отказ) — через instanceColor,
+   * поэтому материал белый-мультипликатор (урок Л1: цвет в одном месте, не двоить).
    */
   markerRing: () =>
     new THREE.MeshBasicMaterial({
-      color: PALETTE.neonCyan,
+      color: 0xffffff,
       transparent: true,
       depthWrite: false, // маркер «висит» над кровлей, не залипает (арт §6)
+    }),
+  /**
+   * Маркер выхода (И2): был на markerRing — тот стал белым-мультипликатором, а выход
+   * обязан остаться циановым без инстансов. Копия прежнего цианового материала.
+   */
+  exitMarker: () =>
+    new THREE.MeshBasicMaterial({
+      color: PALETTE.neonCyan,
+      transparent: true,
+      depthWrite: false,
     }),
   /** Заливка маркера площадки: та же циан, постоянная низкая opacity. */
   markerFill: () =>
@@ -216,12 +259,12 @@ const MAT: Record<string, MatFactory> = {
       opacity: MARKER_CONFIG.FILL_OPACITY,
       depthWrite: false,
     }),
-  /** Ховер-клетка: янтарь, постоянная яркость (арт §6, состояние «ховер»). */
-  hover: () =>
+  /** Кольцо дальности башни (И2, арт §6): циановый контур, полупрозрачный, без depth-залипания. */
+  rangeRing: () =>
     new THREE.MeshBasicMaterial({
-      color: PALETTE.neonAmber,
+      color: PALETTE.neonCyan,
       transparent: true,
-      opacity: MARKER_CONFIG.HOVER_OPACITY,
+      opacity: MARKER_CONFIG.RANGE_RING_OPACITY,
       depthWrite: false,
     }),
   /** Маркер спавна: малина — отсюда приходят враги (фракционный цвет). */
@@ -259,6 +302,32 @@ const MAT: Record<string, MatFactory> = {
       color: PALETTE.abyss,
       transparent: true,
       opacity: ENEMY_CONFIG.VIEW.SHADOW.opacity,
+      depthWrite: false,
+    }),
+  /**
+   * Сталь башни (И2, арт §5.1): тёмная жесть — основание, мачта, усы.
+   * Цвет инстанса — белый (урок Л1).
+   */
+  towerSteel: () =>
+    new THREE.MeshStandardMaterial({
+      color: PALETTE.roof,
+      metalness: 0.7,
+      roughness: 0.4,
+    }),
+  /**
+   * Неоновые части башни (И2, арт §5.1): линза и обод. Цвет целиком в instanceColor
+   * (циан × яркость покоя / вспышки выстрела) — материал белый-мультипликатор.
+   */
+  towerGlow: () => new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  /**
+   * Снаряд «мазок довода» (И2, арт §5.3): unlit-ядро #FFF3D6, additive — мазок
+   * светится сам, глубину не пишет (не спорит с неоном на пересечениях).
+   */
+  projectile: () =>
+    new THREE.MeshBasicMaterial({
+      color: PALETTE.neonCore,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   /** Провода Л4 (арт §4.7): почти чёрные, матовые — силуэт на фоне неба/фасадов. */
