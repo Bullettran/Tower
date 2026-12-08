@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Проба яркости экрана-лица врага</title>
+<style>
+  html, body { margin: 0; background: #0b0e12; color: #e8e4d8; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  body { padding: 16px 20px 32px; }
+  h1 { margin: 0 0 4px; font-size: 18px; color: #2be8d8; letter-spacing: 0.04em; }
+  h2 { margin: 22px 0 10px; font-size: 15px; color: #ff9e3d; font-weight: 600; }
+  p { margin: 0 0 10px; max-width: 1200px; color: rgba(232, 228, 216, 0.8); }
+  .lbl { margin: 12px 0 4px; font: 13px ui-monospace, Consolas, monospace; color: #e8e4d8; }
+  img { display: block; border: 1px solid #2a2e33; image-rendering: pixelated; background: #000; }
+  .cols { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+  figure { margin: 0; }
+  figcaption { margin-bottom: 4px; font: 13px ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<h1>Проба яркости экрана-лица врага (SCREEN_GLOW)</h1>
+<p>Один и тот же момент игры при трёх значениях. Фрагмент базового вида увеличен в 2 раза без сглаживания — точки видны в реальном размере.</p>
+
+<h2>Базовый вид — верхняя дорожка пути, фрагмент ×2</h2>
+<div class="lbl">1.8 — как сейчас</div>
+<img src="glow-1.8-default-crop.png" width="1200" height="240" alt="1.8, базовый вид">
+<div class="lbl">3.5</div>
+<img src="glow-3.5-default-crop.png" width="1200" height="240" alt="3.5, базовый вид">
+<div class="lbl">6.0</div>
+<img src="glow-6.0-default-crop.png" width="1200" height="240" alt="6.0, базовый вид">
+
+<h2>Крупный план — натуральный размер</h2>
+<div class="cols">
+  <figure><figcaption>1.8 — как сейчас</figcaption><img src="glow-1.8-closeup-crop.png" width="260" height="640" alt="1.8, крупный план"></figure>
+  <figure><figcaption>3.5</figcaption><img src="glow-3.5-closeup-crop.png" width="260" height="640" alt="3.5, крупный план"></figure>
+  <figure><figcaption>6.0</figcaption><img src="glow-6.0-closeup-crop.png" width="260" height="640" alt="6.0, крупный план"></figure>
+</div>
+</body>
+</html>
