@@ -1,0 +1,62 @@
+{
+  "errors": [],
+  "samples": {
+    "title": {
+      "drawCalls": 44,
+      "fps": 59.97600959580419
+    },
+    "battle": {
+      "drawCalls": 56,
+      "enemies": 7,
+      "lives": 20,
+      "kills": 2,
+      "fps": 60.3
+    },
+    "closeup": {
+      "fps": 60.2
+    }
+  },
+  "checks": [
+    {
+      "name": "титул: draw calls в бюджете А1 (≤ 60)",
+      "ok": true,
+      "detail": "drawCalls=44"
+    },
+    {
+      "name": "регрессия И2: башня строится кликом",
+      "ok": true,
+      "detail": "towers=1 credits=50"
+    },
+    {
+      "name": "регрессия И1: враги идут по пути",
+      "ok": true,
+      "detail": "dist 0 → 1.98"
+    },
+    {
+      "name": "бой: draw calls в бюджете А1 (≤ 60)",
+      "ok": true,
+      "detail": "drawCalls=56 при врагах=7"
+    },
+    {
+      "name": "бой: fps ≥ 58",
+      "ok": true,
+      "detail": "fps=60.3"
+    },
+    {
+      "name": "пауза/продолжение работают",
+      "ok": true,
+      "detail": "paused → playing"
+    },
+    {
+      "name": "крупный план (×2): fps ≥ 58",
+      "ok": true,
+      "detail": "fps=60.2"
+    },
+    {
+      "name": "ошибок консоли и pageerror нет",
+      "ok": true,
+      "detail": "0"
+    }
+  ],
+  "failed": 0
+}

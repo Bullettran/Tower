@@ -20,6 +20,7 @@ import {
   CLUTTER_CONFIG,
   GRID_CONFIG,
   HORIZON_CONFIG,
+  LANTERN_CONFIG,
   PALETTE,
   PIPE_CONFIG,
   PLANT_CONFIG,
@@ -408,7 +409,14 @@ function buildCityRing(
   cyls: CylRec[],
 ): { buildings: Building[]; amberSign: SignSpot | null; signMeshes: THREE.InstancedMesh[] } {
   const BC = BUILDING_CONFIG;
-  const walls: BoxRec[] = [];
+  // А1 §6: фасады разнообразны — корпуса делятся по сидированному рандому на
+  // ~⅓ ржавчина (bldgWall), ~⅓ кирпич (facadeBrick), ~⅓ гофра (facadeCorrugated).
+  // Каждое здание целиком (включая надстройки/будку) — в один материал.
+  type FacadeMat = "bldgWall" | "facadeBrick" | "facadeCorrugated";
+  const walls: Record<FacadeMat, BoxRec[]> = { bldgWall: [], facadeBrick: [], facadeCorrugated: [] };
+  const pushWall = (mat: FacadeMat, rec: BoxRec): void => {
+    walls[mat].push(rec);
+  };
   const windows: BoxRec[] = [];
   const bottom = GRID_CONFIG.DECK_BOTTOM_Y;
   const rustTint = new THREE.Color(PALETTE.rust);
@@ -424,10 +432,13 @@ function buildCityRing(
 
   for (const b of buildings) {
     const roll = rand();
+    // А1: материал фасада — по сидированному рандому, терции.
+    const matRoll = rand();
+    const facade: FacadeMat = matRoll < 1 / 3 ? "bldgWall" : matRoll < 2 / 3 ? "facadeBrick" : "facadeCorrugated";
     // Л3: текстура несёт цвет — тинт корпуса лёгкий, около белого, иначе стены чернеют (урок Л1).
     const tint = new THREE.Color().setScalar(0.78 + rand() * 0.26).lerp(rustTint, rand() * 0.15);
     const bodyH = b.h - bottom;
-    walls.push({
+    pushWall(facade, {
       x: b.x, y: bottom + bodyH / 2, z: b.z,
       sx: b.w, sy: bodyH, sz: b.d, rotY: 0, rotZ: 0, color: tint,
     });
@@ -437,7 +448,7 @@ function buildCityRing(
       const upH = lerp(BC.B_UP[0], BC.B_UP[1], rand());
       const upW = b.w * 0.6;
       const upD = b.d * 0.6;
-      walls.push({
+      pushWall(facade, {
         x: b.x + (rand() - 0.5) * (b.w - upW), y: b.h + upH / 2, z: b.z + (rand() - 0.5) * (b.d - upD),
         sx: upW, sy: upH, sz: upD, rotY: 0, rotZ: 0, color: tint,
       });
@@ -450,13 +461,13 @@ function buildCityRing(
       // Тип В «Башенка»: узкий корпус повыше + будка + мачта (арт §4.1).
       const extra = lerp(BC.V_H[0], BC.V_H[1], rand()) - b.h;
       if (extra > 0) {
-        walls.push({
+        pushWall(facade, {
           x: b.x, y: b.h + extra / 2, z: b.z,
           sx: Math.min(b.w, BC.V_SIZE), sy: extra, sz: Math.min(b.d, BC.V_SIZE), rotY: 0, rotZ: 0, color: tint,
         });
       }
       const booth = BC.V_BOOTH;
-      walls.push({
+      pushWall(facade, {
         x: b.x + (rand() - 0.5) * 1.2, y: b.h + extra0(extra) + booth.h / 2, z: b.z + (rand() - 0.5) * 1.2,
         sx: booth.w, sy: booth.h, sz: booth.d, rotY: 0, rotZ: 0, color: tint,
       });
@@ -573,10 +584,15 @@ function buildCityRing(
     }
   }
 
-  const wallMesh = fillBoxes(getGeo("box"), getMat("bldgWall"), walls);
-  wallMesh.castShadow = true;
-  wallMesh.receiveShadow = true;
-  root.add(wallMesh);
+  // А1: корпуса — по мешу на материал фасада (+2 draw calls к одному bldgWall, §6).
+  for (const mat of ["bldgWall", "facadeBrick", "facadeCorrugated"] as const) {
+    const recs = walls[mat];
+    if (recs.length === 0) continue;
+    const mesh = fillBoxes(getGeo("box"), getMat(mat), recs);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+  }
 
   if (windows.length > 0) {
     const winMesh = fillBoxes(getGeo("wallPlane"), getMat("window"), windows);
@@ -592,7 +608,9 @@ function extra0(extra: number): number {
 
 /* ============================== 5. Горизонт ============================== */
 
-/** Силуэты дальнего города и кранов в тумане: один InstancedMesh, 1 материал (арт §3.4). */
+/** Силуэты дальнего города и кранов в тумане: один InstancedMesh, 1 материал (арт §3.4).
+ *  А1: 30 боксов в два ряда — дальний (у DIST_FAR_Z/SIDE) и ближний со смещением ~7 м
+ *  внутрь: горизонт «город продолжается» и не обрывается первой полосой коробов. */
 function buildHorizon(root: THREE.Group, rand: () => number): void {
   const HC = HORIZON_CONFIG;
   const recs: BoxRec[] = [];
@@ -600,17 +618,22 @@ function buildHorizon(root: THREE.Group, rand: () => number): void {
     const w = lerp(HC.BOX_W[0], HC.BOX_W[1], rand());
     const h = lerp(HC.BOX_H[0], HC.BOX_H[1], rand());
     const d = lerp(HC.BOX_D[0], HC.BOX_D[1], rand());
+    // Второй ряд: каждый нечётный — ближе к карте на ~7 м (та же геометрия/материал).
+    const near = i % 2 === 1 ? 7 : 0;
     let x: number;
     let z: number;
-    if (i < 9) {
-      x = -40 + i * 10 + (rand() - 0.5) * 4;
-      z = lerp(HC.DIST_FAR_Z[0], HC.DIST_FAR_Z[1], rand());
-    } else if (i < 14) {
-      x = -lerp(HC.DIST_SIDE_X[0], HC.DIST_SIDE_X[1], rand());
-      z = -22 + (i - 9) * 6 + (rand() - 0.5) * 3;
+    if (i < 16) {
+      // Север: 16 боксов двумя рядами вдоль дальнего края.
+      x = -40 + (i % 8) * 12 + (rand() - 0.5) * 4;
+      z = lerp(HC.DIST_FAR_Z[0], HC.DIST_FAR_Z[1], rand()) + near;
+    } else if (i < 26) {
+      // Запад: 10 боксов колонной вдоль z, ближний ряд — на 7 м ближе к полю.
+      x = -lerp(HC.DIST_SIDE_X[0], HC.DIST_SIDE_X[1], rand()) + near;
+      z = -22 + (i - 16) * 6 + (rand() - 0.5) * 3;
     } else {
-      x = lerp(HC.DIST_SIDE_X[0], HC.DIST_SIDE_X[1], rand());
-      z = -22 + (i - 14) * 6 + (rand() - 0.5) * 3;
+      // Восток: 10 боксов зеркально западу.
+      x = lerp(HC.DIST_SIDE_X[0], HC.DIST_SIDE_X[1], rand()) - near;
+      z = -22 + (i - 26) * 6 + (rand() - 0.5) * 3;
     }
     recs.push({ x, y: h / 2 - 6, z, sx: w, sy: h, sz: d, rotY: 0, rotZ: 0 });
   }
@@ -683,10 +706,13 @@ function buildWires(
     }
   }
 
-  // Над улицей: от фасада корпуса к парапету крайней палубы — 4 пролёта с гирляндами.
+  // Над улицей: от фасада корпуса к парапету крайней палубы. А1-приёмка: 8 уличных
+  // пролётов (было 4 — гирлянды были «2–3 короткие цепочки на всю сцену»): север
+  // [0,1,3,4] + запад [6,7] + восток [10,11]. Вместе с 5 межкорпусными — 13 кривых
+  // (+44% к прежним 9, ~+50% по заданию ОРКа); GARLAND_WIRES 14 накрывает все.
   const halfW = (GRID_CONFIG.COLS * CELL) / 2;
   const halfH = (GRID_CONFIG.ROWS * CELL) / 2;
-  for (const i of [1, 4, 7, 11] as const) {
+  for (const i of [0, 1, 3, 4, 6, 7, 10, 11] as const) {
     const b = buildings[i]!;
     const a = new THREE.Vector3(
       b.x + b.nx * (b.w / 2),
@@ -1237,6 +1263,123 @@ function buildRobots(
   }
 }
 
+/* ============================== 10. Тёплые фонарики (А1) ============================== */
+
+/**
+ * Уличные фонарики вдоль дорожек и краёв палуб (А1 §5, арт-референс: «более десяти»
+ * тёплых фонариков): гнутый пост (сталь) + светящийся шар (unlit, цвет инстансом).
+ * БЕЗ источников света (D9: бюджет 6 не растёт). Правило читаемости: не ближе 0.5 м
+ * к клеткам пути/площадок/спавна/выхода — не мешает чтению геймплея.
+ * Два InstancedMesh (посты + шары) = +2 draw calls на любую численность.
+ */
+function buildLanterns(root: THREE.Group, level: LevelMap, rand: () => number): void {
+  const LC = LANTERN_CONFIG;
+  const gameplayCell = (k: CellKind): boolean => k !== "deck" && k !== "void";
+
+  // Кандидаты: палубные клетки; позиция — у края к пустоте («по краям палуб») либо,
+  // если пустоты нет, у стороны к дорожке/площадке с отступом ≥0.5 м от её границы.
+  interface Spot {
+    x: number;
+    y: number;
+    z: number;
+  }
+  const spots: Spot[] = [];
+  const half = CELL / 2;
+  for (let r = 0; r < level.rows; r++) {
+    for (let c = 0; c < level.cols; c++) {
+      const cell = { col: c, row: r };
+      if (level.cellAt(cell) !== "deck") continue;
+      cellToWorld(cell, tmpP);
+      const y = level.deckHeightAt(cell);
+      // Точка у края: 0.75 м от центра к выбранному краю (CELL/2 − 0.25).
+      const edge = half - 0.25;
+      let picked: { x: number; z: number } | null = null;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nk = level.cellAt({ col: c + dc, row: r + dr });
+        if (nk !== "void") continue;
+        picked = { x: tmpP.x + dc * edge, z: tmpP.z + dr * edge };
+        break;
+      }
+      if (!picked) {
+        // У дорожки: отступ 0.55 м от границы клетки с геймплейным соседом (≥0.5 по спеке).
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          if (!gameplayCell(level.cellAt({ col: c + dc, row: r + dr }))) continue;
+          const inOff = half - 0.55;
+          picked = { x: tmpP.x + dc * inOff, z: tmpP.z + dr * inOff };
+          break;
+        }
+      }
+      if (!picked) continue;
+      picked.x += (rand() - 0.5) * 0.3;
+      picked.z += (rand() - 0.5) * 0.3;
+      // Контроль спеки: расстояние от точки до каждой геймплейной соседней клетки ≥ 0.5 м.
+      let ok = true;
+      for (let dr = -1; dr <= 1 && ok; dr++) {
+        for (let dc = -1; dc <= 1 && ok; dc++) {
+          if (!gameplayCell(level.cellAt({ col: c + dc, row: r + dr }))) continue;
+          // Прямоугольник соседней клетки в мировых координатах.
+          cellToWorld({ col: c + dc, row: r + dr }, tmpP);
+          const cx = Math.max(tmpP.x - half, Math.min(picked.x, tmpP.x + half));
+          const cz = Math.max(tmpP.z - half, Math.min(picked.z, tmpP.z + half));
+          if (Math.hypot(picked.x - cx, picked.z - cz) < 0.5) ok = false;
+        }
+      }
+      if (ok) spots.push({ x: picked.x, y, z: picked.z });
+    }
+  }
+  // Детерминированная тасовка: сидированная раскладка воспроизводима между прогонами.
+  for (let i = spots.length - 1; i > 0; i--) {
+    const j = (rand() * (i + 1)) | 0;
+    [spots[i], spots[j]] = [spots[j]!, spots[i]!];
+  }
+
+  const chosen = spots.slice(0, LC.count);
+  if (chosen.length === 0) return;
+
+  // Посты: отдельный меш стали (в меш башен не лезем — другой масштаб/сцена жизни).
+  const posts: CylRec[] = chosen.map((s) => ({
+    ax: s.x, ay: s.y, az: s.z,
+    bx: s.x, by: s.y + LC.postH, bz: s.z,
+    r: LC.postR,
+  }));
+  const postMesh = fillCylsSteel(posts);
+  root.add(postMesh);
+
+  // Шары: unlit, тёплый янтарь × glow через instanceColor (урок Л1: базовый цвет белый).
+  const balls = new THREE.InstancedMesh(getGeo("bulb"), getMat("lanternGlow"), chosen.length);
+  const m = new THREE.Matrix4();
+  const tint = new THREE.Color(PALETTE.neonAmber).multiplyScalar(LC.glow);
+  chosen.forEach((s, i) => {
+    m.makeScale(LC.ballR, LC.ballR, LC.ballR);
+    m.setPosition(s.x, s.y + LC.postH + LC.ballR * 0.8, s.z);
+    balls.setMatrixAt(i, m);
+    balls.setColorAt(i, tint);
+  });
+  root.add(balls);
+}
+
+/** Заливка InstancedMesh цилиндрами-отрезками в стали башен (фонарные посты А1). */
+function fillCylsSteel(recs: readonly CylRec[]): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(getGeo("cyl"), getMat("towerSteel"), recs.length);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const dir = new THREE.Vector3();
+  const pos = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+  recs.forEach((c, i) => {
+    dir.set(c.bx - c.ax, c.by - c.ay, c.bz - c.az);
+    const len = dir.length();
+    dir.normalize();
+    q.setFromUnitVectors(up, dir);
+    pos.set((c.ax + c.bx) / 2, (c.ay + c.by) / 2, (c.az + c.bz) / 2);
+    scl.set(c.r, len, c.r);
+    m.compose(pos, q, scl);
+    mesh.setMatrixAt(i, m);
+  });
+  return mesh;
+}
+
 /* ============================== Сборка ============================== */
 
 /**
@@ -1287,6 +1430,8 @@ export function buildCityKit(root: THREE.Group, level: LevelMap): CityLifeHandle
   buildPlants(root, level, rand, cyls);
   buildClutter(root, level, rand, buildings, cyls, woodBoxes, steamSpots);
   buildRobots(level, buildings, amberSign, rand, rustBoxes, woodBoxes, screens, robotLife, flickerScreens);
+  // А1: тёплые фонарики — добирают сид в конце сборки, раскладка прочих не меняется.
+  buildLanterns(root, level, rand);
 
   let rustMesh: THREE.InstancedMesh | null = null;
   if (rustBoxes.length > 0) {

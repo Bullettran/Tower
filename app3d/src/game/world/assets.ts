@@ -165,6 +165,22 @@ const MAT: Record<string, MatFactory> = {
       metalness: MATERIAL_CONFIG.WALL.metalness,
       roughness: MATERIAL_CONFIG.WALL.roughness,
     }),
+  /** Фасад «кирпич» (А1 §6): канва-кладка, белый-мультипликатор, те же PBR, что у bldgWall. */
+  facadeBrick: () =>
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(TEXTURE_CONFIG.ALBEDO_TONE, TEXTURE_CONFIG.ALBEDO_TONE, TEXTURE_CONFIG.ALBEDO_TONE),
+      map: getTex("facadeBrick"),
+      metalness: MATERIAL_CONFIG.WALL.metalness,
+      roughness: MATERIAL_CONFIG.WALL.roughness,
+    }),
+  /** Фасад «гофра» (А1 §6): канва-гофрированный ржавый лист, белый-мультипликатор. */
+  facadeCorrugated: () =>
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(TEXTURE_CONFIG.ALBEDO_TONE, TEXTURE_CONFIG.ALBEDO_TONE, TEXTURE_CONFIG.ALBEDO_TONE),
+      map: getTex("facadeCorrugated"),
+      metalness: MATERIAL_CONFIG.WALL.metalness,
+      roughness: MATERIAL_CONFIG.WALL.roughness,
+    }),
   /**
    * Окна корпусов: unlit (исключение — «окна светятся сами», арт §4.1).
    * Белый-мультипликатор: янтарь/темнота окна — через instanceColor.
@@ -293,6 +309,11 @@ const MAT: Record<string, MatFactory> = {
   enemyScreen: () => new THREE.MeshBasicMaterial({ color: 0xffffff, map: getTex("enemyFace") }),
   /** Наконечник антенны врага (И1): unlit, цвет целиком даёт instanceColor (малина × TIP_GLOW). */
   enemyGlow: () => new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  /**
+   * Шар тёплого фонарика (А1 §5): unlit, цвет целиком в instanceColor —
+   * янтарь × LANTERN_CONFIG.glow; «фонарик» без источника света (D9).
+   */
+  lanternGlow: () => new THREE.MeshBasicMaterial({ color: 0xffffff }),
   /**
    * Контактная тень врага (И1, арт §5.2): тёмное пятно под ногами — статичная теневая
    * карта движущихся не рисует. depthWrite off: пятно не спорит с настилом за depth.
@@ -696,8 +717,10 @@ const TEX: Record<string, TexFactory> = {
   signRamen: () => fileTex(signRamenUrl),
   signCat: () => fileTex(signCatUrl),
   /**
-   * Рябь воды канала (арт §4.8): вертикальные размытые полосы цветов неона на тёмном фоне.
-   * Используется как emissiveMap воды; скролл offset (0.005–0.01/с) — задача Л5.
+   * Рябь воды канала (арт §4.8; А1 — «изумрудная и сплошь светящаяся»): сплошное
+   * изумрудное полотно с МЯГКИМИ волнами оттенков и редкими блёстками-отражениями.
+   * Тонкие контрастные нити Л2 уходили в мипмап-кляксы и bloom-зебру — замена на
+   * плавные широкие волны, читаемые с любого зума. emissiveMap воды; скролл — Л5.
    */
   waterRipple: () => {
     const S = WATER_CONFIG.RIPPLE_SIZE;
@@ -707,9 +730,45 @@ const TEX: Record<string, TexFactory> = {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("[assets] нет 2d-контекста для waterRipple");
     const rand = texRand(0x5eed ^ WATER_CONFIG.RIPPLE_STREAKS);
-    // Фон — не чёрный (запрет §1.2): тёмная вода-подложка.
-    ctx.fillStyle = "#0a0d10";
+    // Сплошной изумруд (А1-приёмка: прошлый фон давал «мяту» — B-доминирование и
+    // пересвет): насыщенный зелёный фон, B опущен; волны — мягкая модуляция той же
+    // гаммы (светлее/темнее), без белого и без контрастных нитей.
+    const g0 = ctx.createLinearGradient(0, 0, 0, S);
+    g0.addColorStop(0, "#0d3f31");
+    g0.addColorStop(0.5, "#144d3d");
+    g0.addColorStop(1, "#0d3f31");
+    ctx.fillStyle = g0;
     ctx.fillRect(0, 0, S, S);
+    // Мягкие широкие волны (А1-приёмка): ТОЛЬКО светлящие добавки — тёмные волны
+    // давали зебру «светлое/тёмное» на изумрудном фоне. Каждый слой — градиент
+    // поперёк (прозрачный → цвет → прозрачный), плюс широкий слабый ореол:
+    // полотно переливается без читаемых тёмных промежутков и жёстких краёв.
+    const waves = WATER_CONFIG.RIPPLE_STREAKS;
+    for (let i = 0; i < waves; i++) {
+      const x = rand() * S;
+      const w = 24 + rand() * 60;
+      const bright = rand() < WATER_CONFIG.RIPPLE_BRIGHT_SHARE;
+      const color = bright ? hex(PALETTE.waterGlow) : "#0a3028"; // мягкая модуляция: светлее/темнее базала, та же гамма
+      const a = bright ? 0.10 + rand() * 0.14 : 0.05 + rand() * 0.09;
+      // Дорисовка со сдвигом ±S — бесшовность тайла по вертикали для полос у краёв.
+      for (const off of [-S, 0, S]) {
+        const halo = ctx.createLinearGradient(x - w, 0, x + w, 0);
+        halo.addColorStop(0, "rgba(0,0,0,0)");
+        halo.addColorStop(0.5, color);
+        halo.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.globalAlpha = a * 0.5;
+        ctx.fillStyle = halo;
+        ctx.fillRect(x - w, off, w * 2, S);
+        const g = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+        g.addColorStop(0, "rgba(0,0,0,0)");
+        g.addColorStop(0.5, color);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.globalAlpha = a;
+        ctx.fillStyle = g;
+        ctx.fillRect(x - w / 2, off, w, S);
+      }
+    }
+    // Тёплые/цветные отражения (веса §1.2): узкие мягкие штрихи, редкие.
     const palette: Array<[string, number]> = [
       [hex(PALETTE.waterGlow), WATER_CONFIG.RIPPLE_W_TURQUOISE],
       [hex(PALETTE.neonAmber), WATER_CONFIG.RIPPLE_W_AMBER],
@@ -723,27 +782,153 @@ const TEX: Record<string, TexFactory> = {
       }
       return palette[0]![0];
     };
-    for (let i = 0; i < WATER_CONFIG.RIPPLE_STREAKS; i++) {
-      const bright = rand() < WATER_CONFIG.RIPPLE_BRIGHT_SHARE;
-      const color = bright ? pickColor() : hex(PALETTE.waterGlow);
+    for (let i = 0; i < WATER_CONFIG.RIPPLE_STREAKS / 2; i++) {
+      const color = pickColor();
       const x = rand() * S;
-      const w = bright ? 2 + rand() * 7 : 1 + rand() * 3;
-      const a = bright ? 0.25 + rand() * 0.3 : 0.05 + rand() * 0.08;
-      // Вертикальный градиент — полоса «дрожит» по длине, как отражение в ряби.
-      const g = ctx.createLinearGradient(x, 0, x, S);
-      g.addColorStop(0, color);
-      g.addColorStop(0.5 + (rand() - 0.5) * 0.3, color);
-      g.addColorStop(1, color);
+      const w = 2 + rand() * 6;
+      const h = 30 + rand() * 120;
+      const a = 0.10 + rand() * 0.22;
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "rgba(255,255,255,0)");
+      g.addColorStop(0.5, color);
+      g.addColorStop(1, "rgba(255,255,255,0)");
       ctx.globalAlpha = a;
-      ctx.fillStyle = g;
-      ctx.fillRect(x - w / 2, 0, w, S);
+      ctx.save();
+      ctx.translate(x, rand() * S);
+      ctx.fillRect(0, -h / 2, w, h);
+      // Бесшовность по вертикали: дорисовка со сдвигом ±S.
+      ctx.translate(0, -S);
+      ctx.fillRect(0, -h / 2, w, h);
+      ctx.translate(0, S * 2);
+      ctx.fillRect(0, -h / 2, w, h);
+      ctx.restore();
+    }
+    // Блёстки: мелкие белёсые искры — отражения фонарей на воде (референс).
+    for (let i = 0; i < 90; i++) {
+      ctx.globalAlpha = 0.15 + rand() * 0.3;
+      ctx.fillStyle = "#9fe8d8";
+      const s = 1 + rand() * 2.5;
+      ctx.fillRect(rand() * S, rand() * S, s, s);
     }
     ctx.globalAlpha = 1;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace; // цвета канвы заданы sRGB-hex палитры
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 8); // полосы вытянуты вдоль канала; крупный паттерн близко к камере даёт «зебру» (дефект Л2)
+    tex.repeat.set(2, 8); // волны вытянуты вдоль канала; близкий к камере паттерн давал «зебру» (дефект Л2)
+    return tex;
+  },
+  /**
+   * Фасад «кирпичная кладка» (А1 §6): тёплые терракотово-коричневые кирпичи
+   * (семейство rust/rustLight) с джиттером по кирпичу, тёмные швы (abyss),
+   * редкие пятна ржавчины и мха прямоугольниками. 256², детерминированный
+   * texRand, sRGB, тайлится бесшовно (ряды кратны высоте канвы).
+   */
+  facadeBrick: () => {
+    const S = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для facadeBrick");
+    const rand = texRand(0xb21ca); // фиксированный сид: раскладка кирпичей воспроизводима
+    const warm = [
+      hex(PALETTE.rust), // терракотово-коричневый
+      hex(PALETTE.rustLight), // светлая ржавчина
+      "#6e4634", // кирпич потемнее (между rust и abyss, тёплый)
+      "#7e5236",
+    ];
+    // Швы: тёмная подложка (abyss-семейство, не чистый чёрный).
+    ctx.fillStyle = hex(PALETTE.abyss);
+    ctx.fillRect(0, 0, S, S);
+    // Кирпичи: ряды 32 px × полкирпича 32 px со сдвигом через ряд («перевязка»).
+    const BW = 32;
+    const BH = 32;
+    for (let ry = 0; ry < S / BH; ry++) {
+      const shift = ry % 2 === 0 ? 0 : BW / 2;
+      for (let k = 0; k < S / BW + 2; k++) {
+        const tone = warm[(rand() * warm.length) | 0];
+        const j = 0.85 + rand() * 0.3; // джиттер яркости по кирпичу
+        ctx.globalAlpha = Math.min(1, j);
+        ctx.fillStyle = tone;
+        // Зазор 3 px — шов. Сетка кирпичей модульная (шаг 32 с запасом по краям):
+        // тайл замыкается бесшовно и по x, и по y.
+        ctx.fillRect(k * BW + shift - BW + 1.5, ry * BH + 1.5, BW - 3, BH - 3);
+      }
+    }
+    ctx.globalAlpha = 1;
+    // Пятна: ржавчина (тёплые потёки) и мох (тёмно-зелёные), редкие прямоугольники.
+    for (let i = 0; i < 14; i++) {
+      const mossy = rand() < 0.4;
+      ctx.globalAlpha = 0.1 + rand() * 0.16;
+      ctx.fillStyle = mossy ? "#31402c" : hex(PALETTE.rustLight);
+      const w = 12 + rand() * 42;
+      const h = 10 + rand() * 40;
+      ctx.fillRect(rand() * S, rand() * S, w, h);
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace; // цвета канвы заданы sRGB-hex палитры
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  },
+  /**
+   * Фасад «гофрированный ржавый лист» (А1 §6): вертикальные полосы чередующейся
+   * яркости (тёмная/светлая грань гофра), потёки ржавчины сверху вниз, копоть.
+   * 256², детерминированный, sRGB, тайлится бесшовно (период полос кратен S).
+   */
+  facadeCorrugated: () => {
+    const S = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для facadeCorrugated");
+    const rand = texRand(0xc0ff4e); // фиксированный сид: полосы воспроизводимы
+    // Базовый тёплый ржавый тон + вертикальный гофр: период 32 px = 16 светлых/тёмных граней.
+    const base = hex(PALETTE.rust);
+    const rib = 32;
+    for (let x = 0; x < S; x += rib) {
+      // Грань гофра: градиент тёмный→светлый→тёмный (объём волны).
+      const g = ctx.createLinearGradient(x, 0, x + rib, 0);
+      g.addColorStop(0, "#4a3428"); // тень борозды (тёплый тёмный)
+      g.addColorStop(0.5, base);
+      g.addColorStop(1, "#4a3428");
+      ctx.fillStyle = g;
+      ctx.fillRect(x, 0, rib, S);
+    }
+    // Потёки ржавчины сверху вниз: узкие вертикальные градиенты.
+    for (let i = 0; i < 18; i++) {
+      const x = rand() * S;
+      const w = 3 + rand() * 8;
+      const h = 60 + rand() * 160;
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "rgba(255,140,80,0.34)");
+      g.addColorStop(0.6, "rgba(255,120,70,0.14)");
+      g.addColorStop(1, "rgba(255,120,70,0)");
+      ctx.fillStyle = g;
+      ctx.save();
+      ctx.translate(x, (rand() * S * 0.3) | 0);
+      ctx.fillRect(0, 0, w, h);
+      // Обход бесшовности: тот же потёк дорисовывается со сдвигом ±S по вертикали.
+      ctx.translate(0, -S);
+      ctx.fillRect(0, 0, w, h);
+      ctx.translate(0, S * 2);
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+    // Копоть: тёмные тёплые пятна (верх фасада, редкие).
+    for (let i = 0; i < 10; i++) {
+      ctx.globalAlpha = 0.08 + rand() * 0.14;
+      ctx.fillStyle = "#241a14";
+      ctx.fillRect(rand() * S, rand() * S * 0.5, 24 + rand() * 60, 20 + rand() * 50);
+    }
+    ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
     return tex;
   },
   /**
