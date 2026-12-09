@@ -27,6 +27,7 @@ import {
   ROBOT_CONFIG,
   SIGN_CONFIG,
   TEXTURE_CONFIG,
+  TV_CONFIG,
   WALKWAY_CONFIG,
   WIRE_CONFIG,
 } from "../config";
@@ -38,7 +39,7 @@ import {
   type GridCoord,
   type LevelMap,
 } from "../core/grid";
-import { getGeo, getMat, makeWiresGeo } from "./assets";
+import { getGeo, getMat, makeTvScreensGeometry, makeWiresGeo, type TvScreenRec } from "./assets";
 import { buildFacadeDecals, buildDeckStains } from "./decals";
 import type { Vec3 } from "../types";
 
@@ -343,6 +344,47 @@ function buildPipes(level: LevelMap, rand: () => number, cyls: CylRec[]): void {
           r: rad,
         });
       }
+    }
+  }
+}
+
+/* ============================== 3а. Магистральные трубы переднего плана (А3) ============================== */
+
+/**
+ * 2–3 большие ржавые трубы диагонально в нижних углах кадра (А3 §4.1, референс —
+ * крупные трубы на переднем плане): юг, за палубами (z 15–23), уровень −7…−5 —
+ * выше яруса А2, ниже поля. Ржавчина + муфты-кольца. В общий меш cyls — 0 draw calls.
+ */
+function buildMainPipes(rand: () => number, cyls: CylRec[]): void {
+  const MP = PIPE_CONFIG;
+  for (let i = 0; i < MP.MAIN_COUNT; i++) {
+    const sign = i % 2 === 0 ? -1 : 1; // чередование: юго-запад / юго-восток
+    const x = sign * lerp(MP.MAIN_X[0], MP.MAIN_X[1], rand());
+    const z = lerp(MP.MAIN_Z[0], MP.MAIN_Z[1], rand());
+    const y = lerp(MP.MAIN_Y[0], MP.MAIN_Y[1], rand());
+    const r = lerp(MP.MAIN_RADIUS[0], MP.MAIN_RADIUS[1], rand());
+    const len = lerp(MP.MAIN_LEN[0], MP.MAIN_LEN[1], rand());
+    // Диагональ «вдоль канала» ± наклон: направление с юго-запада на северо-восток (и зеркально).
+    const a = Math.PI / 4 + (rand() - 0.5) * 0.6;
+    const dx = Math.cos(a) * -sign;
+    const dz = Math.sin(a);
+    const half = len / 2;
+    cyls.push({
+      ax: x - dx * half, ay: y, az: z - dz * half,
+      bx: x + dx * half, by: y, bz: z + dz * half,
+      r,
+    });
+    // Муфты-кольца: короткие толстые сегменты в 2–3 точках вдоль трубы.
+    const couplers = 2 + (rand() * (MP.MAIN_COUPLERS - 1)) | 0;
+    for (let k = 0; k < couplers; k++) {
+      const t = 0.2 + (k + rand() * 0.5) * (0.6 / MP.MAIN_COUPLERS);
+      const cx = x - dx * half + dx * len * t;
+      const cz = z - dz * half + dz * len * t;
+      cyls.push({
+        ax: cx - dx * (MP.MAIN_COUPLER_LEN / 2), ay: y, az: cz - dz * (MP.MAIN_COUPLER_LEN / 2),
+        bx: cx + dx * (MP.MAIN_COUPLER_LEN / 2), by: y, bz: cz + dz * (MP.MAIN_COUPLER_LEN / 2),
+        r: r + MP.MAIN_COUPLER_R,
+      });
     }
   }
 }
@@ -731,13 +773,12 @@ function buildWires(
     }
   }
 
-  // Над улицей: от фасада корпуса к парапету крайней палубы. А1-приёмка: 8 уличных
-  // пролётов (было 4 — гирлянды были «2–3 короткие цепочки на всю сцену»): север
-  // [0,1,3,4] + запад [6,7] + восток [10,11]. Вместе с 5 межкорпусными — 13 кривых
-  // (+44% к прежним 9, ~+50% по заданию ОРКа); GARLAND_WIRES 14 накрывает все.
+  // Над улицей: от фасада корпуса к парапету крайней палубы. А3 §4.4: 12 уличных
+  // пролётов (Л4 было 4, А1 — 8: «кабелей больше», плотнее сеть референса);
+  // GARLAND_WIRES 14 накрывает все, вместе с 5 межкорпусными — 17 кривых.
   const halfW = (GRID_CONFIG.COLS * CELL) / 2;
   const halfH = (GRID_CONFIG.ROWS * CELL) / 2;
-  for (const i of [0, 1, 3, 4, 6, 7, 10, 11] as const) {
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13] as const) {
     const b = buildings[i]!;
     const a = new THREE.Vector3(
       b.x + b.nx * (b.w / 2),
@@ -866,14 +907,9 @@ function buildPlants(
   const dir = new THREE.Vector3();
   const pos = new THREE.Vector3();
   const scl = new THREE.Vector3();
-  for (const p of cand.slice(0, PC.COUNT)) {
-    cellToWorld(p.cell, tmpP);
-    const y = level.deckHeightAt(p.cell);
-    const x = tmpP.x + p.dx * PC.EDGE_OFFSET + (rand() - 0.5) * 0.3;
-    const z = tmpP.z + p.dz * PC.EDGE_OFFSET + (rand() - 0.5) * 0.3;
-    const potR = lerp(PC.POT_R[0], PC.POT_R[1], rand());
-    const potH = lerp(PC.POT_H[0], PC.POT_H[1], rand());
-    cyls.push({ ax: x, ay: y, az: z, bx: x, by: y + potH, bz: z, r: potR });
+  /** Куст из n листьев в кашпо (позиция cx,cz, высота y и горшка potH) — хелпер пар (А3). */
+  const bush = (cx: number, cz: number, y: number, potH: number, potR: number): void => {
+    cyls.push({ ax: cx, ay: y, az: cz, bx: cx, by: y + potH, bz: cz, r: potR });
     const n = Math.round(lerp(PC.LEAVES[0], PC.LEAVES[1], rand()));
     for (let k = 0; k < n; k++) {
       const tilt = (lerp(PC.LEAF_TILT_DEG[0], PC.LEAF_TILT_DEG[1], rand()) * Math.PI) / 180;
@@ -881,12 +917,29 @@ function buildPlants(
       dir.set(Math.sin(tilt) * Math.cos(az), Math.cos(tilt), Math.sin(tilt) * Math.sin(az));
       q.setFromUnitVectors(up, dir);
       const h = lerp(PC.LEAF_H[0], PC.LEAF_H[1], rand());
-      pos.set(x + dir.x * h * 0.3, y + potH + dir.y * h * 0.35, z + dir.z * h * 0.3);
+      pos.set(cx + dir.x * h * 0.3, y + potH + dir.y * h * 0.35, cz + dir.z * h * 0.3);
       scl.set(PC.LEAF_R, h, PC.LEAF_R);
       leafMats.push(new THREE.Matrix4().compose(pos, q, scl));
-      // Джиттер около белого (урок Л1): instanceColor — множитель, не цвет.
       leafCols.push(new THREE.Color().setScalar(1 - rand() * PC.LEAF_JITTER));
     }
+  };
+  // А3: COUNT позиций; каждый ЧЁТНЫЙ индекс — ПАРА кашпо рядом («зелени больше»).
+  let idx = 0;
+  for (const p of cand.slice(0, PC.COUNT)) {
+    cellToWorld(p.cell, tmpP);
+    const y = level.deckHeightAt(p.cell);
+    const x = tmpP.x + p.dx * PC.EDGE_OFFSET + (rand() - 0.5) * 0.3;
+    const z = tmpP.z + p.dz * PC.EDGE_OFFSET + (rand() - 0.5) * 0.3;
+    const potR = lerp(PC.POT_R[0], PC.POT_R[1], rand());
+    const potH = lerp(PC.POT_H[0], PC.POT_H[1], rand());
+    bush(x, z, y, potH, potR);
+    if (idx % 2 === 0) {
+      // Пара: второе кашпо рядом (0.32–0.45 м по краю).
+      const ox = (rand() - 0.5) * 0.2 + (p.dz !== 0 ? 0.38 * (rand() < 0.5 ? 1 : -1) : 0);
+      const oz = (rand() - 0.5) * 0.2 + (p.dx !== 0 ? 0.38 * (rand() < 0.5 ? 1 : -1) : 0);
+      bush(x + ox, z + oz, y, potH * 0.9, potR * 0.85);
+    }
+    idx++;
   }
   const mesh = new THREE.InstancedMesh(getGeo("cone"), getMat("leaf"), leafMats.length);
   leafMats.forEach((m, i) => {
@@ -1008,8 +1061,8 @@ function buildClutter(
     const x = tmpP.x + (rand() - 0.5) * 0.7;
     const z = tmpP.z + (rand() - 0.5) * 0.7;
     woodBoxes.push({ x, y: y + s / 2, z, sx: s, sy: s, sz: s, rotY: rand() * 0.6, rotZ: 0 });
-    if (i === 0) {
-      // Один штабель из двух ящиков — классика «у стены».
+    // Стопка (А3 §4.3): у каждого 3-го ящика — второй сверху со смещением.
+    if (i % 3 === 0) {
       const s2 = s * 0.8;
       woodBoxes.push({ x: x + 0.05, y: y + s + s2 / 2, z, sx: s2, sy: s2, sz: s2, rotY: rand() * 0.9, rotZ: 0 });
     }
@@ -1021,6 +1074,78 @@ function buildClutter(
     const z = tmpP.z + (rand() - 0.5) * 0.8;
     cyls.push({ ax: x, ay: y, az: z, bx: x, by: y + CC.BARREL_H, bz: z, r: CC.BARREL_R });
   });
+
+  // А3 §4.2 (правка приёмки): пул ТВ — палубы у воды на БЕРЕГУ КАНАЛА (ряды
+  // ROW_BAND от нижней кромки — весь в кадре базового вида; прежние полосы давали
+  // клетки под нижним краем кадра). Guard легче, чем у прочих деталей: запрет
+  // только на соседство с площадками (клик по площадке важнее декора), соседство
+  // с путём допустимо — ТВ у берега напротив дорожки, это ваиб референса.
+  {
+    const TC = TV_CONFIG;
+    const usedByClutter = new Set<string>();
+    south.forEach((c) => usedByClutter.add(`${c.col},${c.row}`));
+    const tvCells: GridCoord[] = [];
+    for (let r = level.rows - TC.ROW_BAND[1]; r <= level.rows - TC.ROW_BAND[0]; r++) {
+      for (let c = 0; c < level.cols; c++) {
+        const cell = { col: c, row: r };
+        if (level.cellAt(cell) !== "deck") continue;
+        if (usedByClutter.has(`${c},${r}`)) continue;
+        let ok = true;
+        for (let dr = -1; dr <= 1 && ok; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (level.cellAt({ col: c + dc, row: r + dr }) === "pad") { ok = false; break; }
+          }
+        }
+        if (!ok) continue;
+        const nearVoid = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+        if (!nearVoid.some(([dc, dr]) => level.cellAt({ col: c + dc, row: r + dr }) === "void")) continue;
+        cellToWorld(cell, tmpP);
+        if (Math.abs(tmpP.x) > TC.MAX_X) continue;
+        tvCells.push(cell);
+      }
+    }
+    for (let i = tvCells.length - 1; i > 0; i--) {
+      const j = (rand() * (i + 1)) | 0;
+      [tvCells[i], tvCells[j]] = [tvCells[j]!, tvCells[i]!];
+    }
+    const tvBoxes: BoxRec[] = [];
+    const tvScreens: TvScreenRec[] = [];
+    for (let s = 0; s < TC.STACKS; s++) {
+      const cell = tvCells[s];
+      if (!cell) break;
+      cellToWorld(cell, tmpP);
+      const y = level.deckHeightAt(cell);
+      const per = Math.round(lerp(TC.PER_STACK[0], TC.PER_STACK[1], rand()));
+      const rot = Math.atan2(-tmpP.x, TC.CAM_HORIZ - tmpP.z) + (rand() - 0.5) * TC.STACK_ROT * 2;
+      for (let k = 0; k < per; k++) {
+        const jx = (rand() - 0.5) * TC.STACK_JITTER * 2 * k;
+        const jz = (rand() - 0.5) * TC.STACK_JITTER * 2 * k;
+        const jr = rot + (rand() - 0.5) * TC.STACK_ROT;
+        const cx = tmpP.x + jx;
+        const cz = tmpP.z + jz;
+        const ty = y + TC.H / 2 + k * TC.H;
+        tvBoxes.push({ x: cx, y: ty, z: cz, sx: TC.W, sy: TC.H, sz: TC.D, rotY: jr, rotZ: 0 });
+        tvScreens.push({
+          x: cx - Math.sin(jr) * (TC.D / 2 + TC.SCREEN_OFF),
+          y: ty + 0.02,
+          z: cz + Math.cos(jr) * (TC.D / 2 + TC.SCREEN_OFF),
+          sx: TC.SCREEN_W, sy: TC.SCREEN_H,
+          rotY: jr,
+          tint: lerp(TC.SCREEN_TINT[0], TC.SCREEN_TINT[1], rand()),
+        });
+      }
+    }
+    if (tvBoxes.length > 0) {
+      const mesh = fillBoxes(getGeo("box"), getMat("darkMetal"), tvBoxes);
+      mesh.castShadow = true;
+      root.add(mesh);
+    }
+    if (tvScreens.length > 0) {
+      // Экраны — слитая геометрия с вершинными цветами (проба А3e: instanceColor
+      // на InstancedMesh не применился; путь кота в этой сборке работает).
+      root.add(new THREE.Mesh(makeTvScreensGeometry(tvScreens), getMat("tvScreen")));
+    }
+  }
 
   // Антенны-мачты и тарелки на крышах корпусов (арт §4.9): силуэт города «живёт».
   for (const i of [2, 11] as const) {
@@ -1043,7 +1168,8 @@ function buildClutter(
     });
   }
 
-  if (ventBoxes.length > 0) {
+  // Вент-коробки Л4 (слитые боксы) — сборка меша; ТВ-стеки А3 собраны выше отдельно.
+  {
     const mesh = fillBoxes(getGeo("box"), getMat("ventMetal"), ventBoxes);
     mesh.castShadow = true;
     root.add(mesh);
@@ -1448,6 +1574,7 @@ export function buildCityKit(root: THREE.Group, level: LevelMap): CityLifeHandle
   buildWalkway(root, level);
   buildBridges(root, level, rand, rustBoxes, cyls);
   buildPipes(level, rand, cyls);
+  buildMainPipes(rand, cyls); // А3: магистрали переднего плана (нижние углы)
   const { buildings, amberSign, signMeshes } = buildCityRing(root, level, rand, rustBoxes, cyls);
   buildHorizon(root, rand);
   // Л4: провода/гирлянды, кашпо (в cyls), вентиляция/хлам/антенны, роботы-статисты.

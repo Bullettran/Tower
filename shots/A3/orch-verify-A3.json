@@ -1,0 +1,71 @@
+{
+  "title": {
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "drawCalls": 60,
+    "fps": 60.1008142694438,
+    "lives": 20,
+    "enemies": 0,
+    "state": "title",
+    "lead": null,
+    "credits": 100,
+    "kills": 0,
+    "towers": 0,
+    "towerCells": [],
+    "projectiles": 0,
+    "camX": 0,
+    "camY": 19.513796383787735,
+    "camZ": 17.18172723250118
+  },
+  "battle": {
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "drawCalls": 66,
+    "fps": 59.91611743567933,
+    "lives": 20,
+    "enemies": 4,
+    "state": "playing",
+    "lead": {
+      "x": -8.860000000000024,
+      "y": 0,
+      "z": -9,
+      "dist": 10.139999999999976
+    },
+    "credits": 100,
+    "kills": 0,
+    "towers": 0,
+    "towerCells": [],
+    "projectiles": 0,
+    "camX": 0,
+    "camY": 19.513796383787735,
+    "camZ": 17.18172723250118,
+    "fpsMeasured": 60.5
+  },
+  "battle2": {
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "drawCalls": 66,
+    "fps": 60.030983733713114,
+    "lives": 20,
+    "enemies": 9,
+    "state": "playing",
+    "lead": {
+      "x": 6.290000000000202,
+      "y": 0,
+      "z": -9,
+      "dist": 25.2900000000002
+    },
+    "credits": 100,
+    "kills": 0,
+    "towers": 0,
+    "towerCells": [],
+    "projectiles": 0,
+    "camX": 0,
+    "camY": 19.513796383787735,
+    "camZ": 17.18172723250118
+  },
+  "consoleErrors": []
+}

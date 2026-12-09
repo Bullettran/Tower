@@ -13,6 +13,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   AMBIENT_CONFIG,
+  BOAT_CONFIG,
+  CAT_CONFIG,
   DECAL_CONFIG,
   ENEMY_CONFIG,
   MARKER_CONFIG,
@@ -24,6 +26,7 @@ import {
   STEAM_CONFIG,
   TEXTURE_CONFIG,
   TOWER_CONFIG,
+  TV_CONFIG,
   WATER_CONFIG,
   WIRE_CONFIG,
 } from "../config";
@@ -67,15 +70,16 @@ const GEO: Record<string, GeoFactory> = {
   cone: () => new THREE.ConeGeometry(1, 1, 7),
   /** Единичная сфера r=1 (6×4 сегмента): лампочки гирлянд Л4 — на r 0.03 грани не видны. */
   bulb: () => new THREE.SphereGeometry(1, 6, 4),
-  /** Шестиугольный контур маркера площадки, плоский в XZ (арт §6). */
+  /** Восьмиугольный контур маркера площадки (решение владельца после спеки А3:
+   *  шестиугольник → восьмиугольник), плоский в XZ. */
   padRing: () => {
-    const g = new THREE.RingGeometry(MARKER_CONFIG.RING_INNER, MARKER_CONFIG.RING_OUTER, 6);
+    const g = new THREE.RingGeometry(MARKER_CONFIG.RING_INNER, MARKER_CONFIG.RING_OUTER, 8);
     g.rotateX(-Math.PI / 2);
     return g;
   },
-  /** Полупрозрачная заливка маркера площадки, плоская в XZ (арт §6). */
+  /** Восьмиугольная заливка маркера площадки (сегменты согласованы с контуром), плоская в XZ. */
   padFill: () => {
-    const g = new THREE.CircleGeometry(MARKER_CONFIG.FILL_RADIUS, 6);
+    const g = new THREE.CircleGeometry(MARKER_CONFIG.FILL_RADIUS, 8);
     g.rotateX(-Math.PI / 2);
     return g;
   },
@@ -109,6 +113,10 @@ const GEO: Record<string, GeoFactory> = {
     g.rotateX(-Math.PI / 2);
     return g;
   },
+  /** Лодка (А3 §4.5): слитые корпус+будка (дерево) — расстановка world.ts. */
+  boat: () => makeBoatGeometry(),
+  /** Рыжий кот (А3 §4.6): слитая геометрия с вершинными цветами — 1 меш. */
+  cat: () => makeCatGeometry(),
 };
 
 /** Реестр фабрик материалов. Все параметры — из MATERIAL_CONFIG (арт §3.1). */
@@ -352,6 +360,31 @@ const MAT: Record<string, MatFactory> = {
    * янтарь × GLOW_TINT. Квады встают в ячейки канвы (southWindowCellCenter).
    */
   southWindowGlow: () => new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  /**
+   * Экран ЭЛТ-телевизора (А3 §4.2): unlit, цвет — вершинные цвета слитой
+   * геометрии makeTvScreensGeometry (проба А3e: instanceColor на InstancedMesh
+   * в этой сборке не применился — экраны рендерились цветом материала).
+   */
+  tvScreen: () => new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }),
+  /** Кот (А3 §4.6): Standard с вершинными цветами слитой геометрии makeCatGeometry. */
+  catFur: () =>
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.0,
+    }),
+  /**
+   * Корпус/будка лодки (А3 §4.5): РЖАВОЕ дерево rust (тёмное wood тонул в тени
+   * южного свеса и на тёмной воде; рыжий читается силуэтом на изумрудной воде).
+   */
+  boatWood: () =>
+    new THREE.MeshStandardMaterial({
+      color: 0xff5500,
+      emissive: 0xff5500,
+      emissiveIntensity: 2,
+      roughness: 0.55,
+      metalness: 0.05,
+    }),
   /**
    * Декали (А2 §4.4–4.5): transparent-квады на 0.02 м от поверхности, depthWrite off.
    * Ржавчина/мох/плющ/пятна поля — Standard (принимают свет), трафарет кошки —
@@ -1489,6 +1522,139 @@ export function getTex(key: keyof typeof TEX): THREE.Texture {
     texCache.set(key, t);
   }
   return t;
+}
+
+/**
+ * Слитая геометрия лодки (А3 §4.5): корпус-бокс + будка-бокс в одном буфере
+ * (дерево `wood`) — 1 draw call. Ось X — вдоль корпуса, центрирована в (0,0,0)
+ * по x/z; высоты: корпус 0..HULL_H, будка на палубе корпуса. Расстановка — world.ts.
+ */
+export function makeBoatGeometry(): THREE.BufferGeometry {
+  const hull = new THREE.BoxGeometry(BOAT_CONFIG.HULL_W, BOAT_CONFIG.HULL_H, BOAT_CONFIG.HULL_D);
+  hull.translate(0, BOAT_CONFIG.HULL_H / 2, 0);
+  const cabin = new THREE.BoxGeometry(BOAT_CONFIG.CABIN_W, BOAT_CONFIG.CABIN_H, BOAT_CONFIG.CABIN_D);
+  cabin.translate(-0.2, BOAT_CONFIG.HULL_H + BOAT_CONFIG.CABIN_H / 2, 0);
+  const merged = mergeGeometries([hull, cabin]);
+  hull.dispose();
+  cabin.dispose();
+  if (!merged) throw new Error("[assets] mergeGeometries лодки вернул null");
+  return merged;
+}
+
+/** Параметр одного экрана ТВ для makeTvScreensGeometry (А3 §4.2). */
+export type TvScreenRec = {
+  /** Центр квада, мировые координаты. */
+  x: number;
+  y: number;
+  z: number;
+  /** Размер квада (м) и разворот вокруг Y. */
+  sx: number;
+  sy: number;
+  rotY: number;
+  /** Яркость (множитель SCREEN_COLOR), линейное пространство. */
+  tint: number;
+};
+
+/**
+ * Слитая геометрия экранов ЭЛТ-телевизоров (А3 §4.2): вертикальные квады с
+ * вершинными цветами SCREEN_COLOR × tint, разворот rotY (лицом на юг, +z).
+ * Путь кота (вершинные цвета) — проверен игрой; instanceColor на InstancedMesh
+ * в этой сборке не применился (проба А3e — экраны были цвета материала).
+ * Материал tvScreen (vertexColors). Один меш = 1 draw call.
+ */
+export function makeTvScreensGeometry(recs: readonly TvScreenRec[]): THREE.BufferGeometry {
+  const col = new THREE.Color(TV_CONFIG.SCREEN_COLOR);
+  const parts: THREE.BufferGeometry[] = [];
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const pos = new THREE.Vector3();
+  const one = new THREE.Vector3(1, 1, 1);
+  for (const r of recs) {
+    const g = new THREE.PlaneGeometry(r.sx, r.sy);
+    e.set(0, r.rotY, 0);
+    q.setFromEuler(e);
+    pos.set(r.x, r.y, r.z);
+    m4.compose(pos, q, one);
+    g.applyMatrix4(m4);
+    const n = g.getAttribute("position").count;
+    const arr = new Float32Array(n * 3);
+    const c = col.clone().multiplyScalar(r.tint);
+    for (let i = 0; i < n; i++) {
+      arr[i * 3] = c.r;
+      arr[i * 3 + 1] = c.g;
+      arr[i * 3 + 2] = c.b;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+    parts.push(g);
+  }
+  const merged = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  if (!merged) throw new Error("[assets] mergeGeometries экранов ТВ вернул null");
+  return merged;
+}
+
+/**
+ * Слитая геометрия рыжего кота (А3 §4.6, Stray-ваиб): тело, голова, 2 уха-конуса,
+ * хвост дугой (2 сегмента), 4 лапы в позе шага. Вершинные цвета: рыжая шерсть
+ * CAT_CONFIG.FUR_COLOR, тёмные лапы и кончик хвоста DARK_COLOR. 1 меш, 1 draw call.
+ */
+export function makeCatGeometry(): THREE.BufferGeometry {
+  const C = CAT_CONFIG;
+  const fur = new THREE.Color(C.FUR_COLOR);
+  const dark = new THREE.Color(C.DARK_COLOR);
+  const parts: THREE.BufferGeometry[] = [];
+  /** Бокс/цилиндр/конус с вершинными цветами (uniform color на все вершины). */
+  const colored = (g: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry => {
+    const n = g.getAttribute("position").count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      arr[i * 3] = color.r;
+      arr[i * 3 + 1] = color.g;
+      arr[i * 3 + 2] = color.b;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+    return g;
+  };
+  // Тело: бокс 0.3×0.16×0.14 (длина по X), центр на высоте лап ~0.12.
+  const body = new THREE.BoxGeometry(C.SIZE, 0.16, 0.14);
+  body.translate(0, 0.12, 0);
+  parts.push(colored(body, fur));
+  // Голова: бокс 0.13³ спереди сверху.
+  const head = new THREE.BoxGeometry(0.13, 0.12, 0.12);
+  head.translate(C.SIZE / 2 + 0.05, 0.26, 0);
+  parts.push(colored(head, fur));
+  // Уши: 2 конуса на голове.
+  for (const ex of [-0.03, 0.03]) {
+    const ear = new THREE.ConeGeometry(0.032, 0.07, 4);
+    ear.translate(C.SIZE / 2 + 0.05 + ex, 0.36, 0);
+    parts.push(colored(ear, fur));
+  }
+  // Хвост: 2 цилиндра дугой назад-вверх, кончик тёмный.
+  const tail1 = new THREE.CylinderGeometry(0.024, 0.028, 0.16, 6);
+  tail1.rotateZ(Math.PI / 2.6);
+  tail1.translate(-C.SIZE / 2 - 0.05, 0.14, 0);
+  parts.push(colored(tail1, fur));
+  const tail2 = new THREE.CylinderGeometry(0.02, 0.024, 0.12, 6);
+  tail2.rotateZ(Math.PI / 1.9);
+  tail2.translate(-C.SIZE / 2 - 0.13, 0.26, 0);
+  parts.push(colored(tail2, dark));
+  // 4 лапы в позе шага: передние в противофазе с задними.
+  const legOff: Array<[number, number, number]> = [
+    [C.SIZE / 2 - 0.06, 0.05, -0.05], // передняя левая — вперёд
+    [C.SIZE / 2 - 0.06, 0.05, 0.05], // передняя правая — назад (сдвиг x)
+    [-C.SIZE / 2 + 0.06, 0.05, -0.05],
+    [-C.SIZE / 2 + 0.06, 0.05, 0.05],
+  ];
+  legOff.forEach(([lx, ly, lz], li) => {
+    const leg = new THREE.CylinderGeometry(0.022, 0.026, 0.12, 5);
+    leg.translate(lx + (li < 2 ? 0.03 : -0.03), ly + 0.06, lz);
+    parts.push(colored(leg, dark));
+  });
+  const merged = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  if (!merged) throw new Error("[assets] mergeGeometries кота вернул null");
+  return merged;
 }
 
 /**

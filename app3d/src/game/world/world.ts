@@ -11,7 +11,7 @@
  */
 
 import * as THREE from "three";
-import { GRID_CONFIG, LIGHT_CONFIG, PALETTE, SOUTH_WALL_CONFIG, WATER_CONFIG } from "../config";
+import { GRID_CONFIG, BOAT_CONFIG, CAT_CONFIG, LIGHT_CONFIG, PALETTE, SOUTH_WALL_CONFIG, WATER_CONFIG } from "../config";
 import { CELL, cellToWorld, type LevelMap } from "../core/grid";
 import { getGeo, getMat, southWindowCellCenter } from "./assets";
 import { buildCityKit } from "./citykit";
@@ -162,6 +162,41 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
   /* ---------------- Кит-набор Л2: дорожка, мостики, трубы, корпуса, вывески, горизонт ---------------- */
   // Л5: возвращает хендлы «живых» узлов (мерцание, пар, дыхание) — передаём в SceneLife.
   const cityHandles = buildCityKit(worldRoot, level);
+
+  /* ---------------- А3: лодка с фонарём в канале + рыжий кот у дорожки ---------------- */
+  {
+    const BC = BOAT_CONFIG;
+    // Корпус+будка: слитая геометрия (дерево), ось X вдоль канала, полв корпуса в воде.
+    const boat = new THREE.Mesh(getGeo("boat"), getMat("boatWood"));
+    boat.scale.setScalar(1); // размеры — в геометрии из BOAT_CONFIG
+    boat.position.set(BC.X, BC.HULL_Y, BC.Z);
+    boat.rotation.y = BC.ROT_Y;
+    worldRoot.add(boat);
+    // Фонарь: мачта (тёмный металл) + шар (гирляндный материал, янтарь × 1.4).
+    const mast = new THREE.Mesh(getGeo("cyl"), getMat("darkMetal"));
+    mast.scale.set(0.02, BC.MAST_H, 0.02);
+    mast.position.set(BC.X - 0.5 * Math.cos(BC.ROT_Y), BC.HULL_Y + BC.HULL_H + BC.MAST_H / 2, BC.Z + 0.5 * Math.sin(BC.ROT_Y));
+    worldRoot.add(mast);
+    const ball = new THREE.Mesh(getGeo("bulb"), getMat("bulb"));
+    ball.scale.setScalar(BC.BALL_R);
+    ball.position.set(
+      BC.X - 0.5 * Math.cos(BC.ROT_Y),
+      BC.HULL_Y + BC.HULL_H + BC.MAST_H + BC.BALL_R,
+      BC.Z + 0.5 * Math.sin(BC.ROT_Y),
+    );
+    worldRoot.add(ball);
+
+    // Кот: клетка из CAT_CONFIG, смещение к дорожке, y по палубе клетки.
+    const CC = CAT_CONFIG;
+    cellToWorld(CC.CELL, p);
+    const catY = level.deckHeightAt(CC.CELL);
+    const cat = new THREE.Mesh(getGeo("cat"), getMat("catFur"));
+    cat.scale.setScalar(1);
+    cat.position.set(p.x + CC.TOWARD_PATH, catY, p.z + CC.TOWARD_PATH_Z);
+    cat.rotation.y = CC.ROT_Y;
+    worldRoot.add(cat);
+  }
+
 
   /* ---------------- Маркеры спавна/выхода ---------------- */
   {
