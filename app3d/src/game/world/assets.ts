@@ -20,6 +20,7 @@ import {
   PALETTE,
   PLANT_CONFIG,
   PROJECTILE_CONFIG,
+  SOUTH_WALL_CONFIG,
   STEAM_CONFIG,
   TEXTURE_CONFIG,
   TOWER_CONFIG,
@@ -183,6 +184,37 @@ const MAT: Record<string, MatFactory> = {
       roughness: MATERIAL_CONFIG.WALL.roughness,
     }),
   /**
+   * Полотно южного фасада «заброшенный город» (А2.1 §4.2): уникальная канва
+   * southFacade, белый-мультипликатор ×1.1 (стена ближе к камере — чуть ярче
+   * дальних фасадов), те же metalness/roughness, что у фасадов.
+   */
+  southFacade: () =>
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(
+        TEXTURE_CONFIG.ALBEDO_TONE * 1.25,
+        TEXTURE_CONFIG.ALBEDO_TONE * 1.25,
+        TEXTURE_CONFIG.ALBEDO_TONE * 1.25,
+      ),
+      map: getTex("southFacade"),
+      metalness: MATERIAL_CONFIG.WALL.metalness,
+      roughness: MATERIAL_CONFIG.WALL.roughness,
+    }),
+  /**
+   * Полоса «нижний этаж» (А2.1 §4.3): тёмная канва под основным полотном —
+   * ×0.85 ALBEDO_TONE: ниже — темнее (перспектива «улица внизу»).
+   */
+  southFacadeTier: () =>
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(
+        TEXTURE_CONFIG.ALBEDO_TONE * 0.85,
+        TEXTURE_CONFIG.ALBEDO_TONE * 0.85,
+        TEXTURE_CONFIG.ALBEDO_TONE * 0.85,
+      ),
+      map: getTex("southFacadeTier"),
+      metalness: MATERIAL_CONFIG.WALL.metalness,
+      roughness: MATERIAL_CONFIG.WALL.roughness,
+    }),
+  /**
    * Окна корпусов: unlit (исключение — «окна светятся сами», арт §4.1).
    * Белый-мультипликатор: янтарь/темнота окна — через instanceColor.
    */
@@ -315,6 +347,11 @@ const MAT: Record<string, MatFactory> = {
    * янтарь × LANTERN_CONFIG.glow; «фонарик» без источника света (D9).
    */
   lanternGlow: () => new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  /**
+   * «Живые» огни окон южного полотна (А2.1 §4.2): unlit, instanceColor —
+   * янтарь × GLOW_TINT. Квады встают в ячейки канвы (southWindowCellCenter).
+   */
+  southWindowGlow: () => new THREE.MeshBasicMaterial({ color: 0xffffff }),
   /**
    * Декали (А2 §4.4–4.5): transparent-квады на 0.02 м от поверхности, depthWrite off.
    * Ржавчина/мох/плющ/пятна поля — Standard (принимают свет), трафарет кошки —
@@ -1134,6 +1171,171 @@ const TEX: Record<string, TexFactory> = {
     return tex;
   },
   /**
+   * Полотно южного фасада «заброшенный город» (А2.1 §4.1): 2048×512, уникальное
+   * НЕтайлящееся полотно на всю стену 48×6.5 м. Слои: кладка с перевязкой →
+   * пилястры/этажи → сетка окон (тёмные/тёплые/яркие/холодные, GLOW_CELLS — ярче
+   * всех: под них world.ts ставит светящиеся квады) → кондиционеры/трубы →
+   * потёки/грязь → тусклые таблички-глифы (БЕЗ текстов, арт §7.5). Детерминированный
+   * texRand, sRGB.
+   */
+  southFacade: () => {
+    const S = 2048;
+    const T = 512;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = T;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для southFacade");
+    const rand = texRand(0xface05);
+    const SWC = SOUTH_WALL_CONFIG;
+
+    // 1. База — кладка: ряды 24 px, кирпичи 40–64 px, тёплые тёмные тона, швы abyss.
+    ctx.fillStyle = hex(PALETTE.abyss);
+    ctx.fillRect(0, 0, S, T);
+    const rowH = 24;
+    const brickTones = ["#4a352a", "#5e3a31", "#3a2c24", "#6e4634", hex(PALETTE.rustLight)];
+    for (let ry = 0; ry < T / rowH; ry++) {
+      const shift = ry % 2 === 0 ? 0 : 24;
+      let bx = -shift;
+      while (bx < S) {
+        const bw = 40 + rand() * 24;
+        const tone = brickTones[(rand() * brickTones.length) | 0];
+        ctx.globalAlpha = 0.8 + rand() * 0.2;
+        ctx.fillStyle = tone;
+        ctx.fillRect(bx + 1.5, ry * rowH + 1.5, bw - 3, rowH - 3);
+        bx += bw;
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // 2. Вертикальное членение: 5 пилястр (тёмные полосы) + линии этажей (4 ряда окон).
+    for (let k = 1; k < 5; k++) {
+      const x = (k * S) / 5 - 14;
+      ctx.fillStyle = "rgba(20,14,10,0.5)";
+      ctx.fillRect(x, 0, 28, T);
+    }
+
+    // 3. Окна: сетка SOUTH_WALL_CONFIG (COLS×ROWS), полоса окон y 40..440.
+    const glow = new Set(SWC.GLOW_CELLS.map(([c, r]) => `${c},${r}`));
+    const bandTop = 40;
+    const bandH = 400;
+    const cellW = S / SWC.FACADE_COLS;
+    const cellH = bandH / SWC.FACADE_ROWS;
+    for (let j = 0; j < SWC.FACADE_ROWS; j++) {
+      // Линия этажа между рядами: тёмная полоса.
+      ctx.fillStyle = "rgba(16,11,8,0.55)";
+      ctx.fillRect(0, bandTop + (j + 1) * cellH - 4, S, 8);
+      for (let i = 0; i < SWC.FACADE_COLS; i++) {
+        const isGlow = glow.has(`${i},${j}`);
+        const wx = (i + 0.5) * cellW;
+        const wy = bandTop + (j + 0.5) * cellH;
+        // Рамка тёмная + подоконник у части окон.
+        ctx.fillStyle = "rgba(16,11,8,0.8)";
+        ctx.fillRect(wx - 30, wy - 36, 60, 72);
+        if (rand() < 0.5) {
+          ctx.fillStyle = "rgba(120,90,66,0.5)"; // подоконник
+          ctx.fillRect(wx - 34, wy + 34, 68, 7);
+        }
+        // Статус: glow → ярко-тёплый; иначе rand: 55% тёмные, 30% тёплые, 10% ярко-тёплые, 5% холодные.
+        const rr = rand();
+        if (isGlow) {
+          ctx.fillStyle = "rgba(255,196,120,0.95)";
+        } else if (rr < 0.55) {
+          ctx.fillStyle = "rgba(11,14,18,0.95)";
+          ctx.fillRect(wx - 26, wy - 32, 52, 64);
+          ctx.fillStyle = "rgba(120,120,130,0.08)"; // слабый отблеск неба в верхней половине
+          ctx.fillRect(wx - 26, wy - 32, 52, 26);
+        } else if (rr < 0.85) {
+          ctx.fillStyle = `rgba(255,158,61,${0.35 + rand() * 0.25})`;
+        } else if (rr < 0.95) {
+          ctx.fillStyle = `rgba(255,196,120,${0.6 + rand() * 0.2})`;
+        } else {
+          ctx.fillStyle = `rgba(43,232,216,${0.2 + rand() * 0.12})`;
+        }
+        if (isGlow || rr >= 0.55) ctx.fillRect(wx - 26, wy - 32, 52, 64);
+      }
+    }
+
+    // 4. Оборудование: кондиционеры с решёткой у части окон; трубы с муфтами; проводка.
+    for (let i = 0; i < 16; i++) {
+      const col = (rand() * SWC.FACADE_COLS) | 0;
+      const row = (rand() * SWC.FACADE_ROWS) | 0;
+      const wx = (col + 0.5) * cellW + (rand() < 0.5 ? -46 : 46);
+      const wy = bandTop + (row + 0.5) * cellH + 20;
+      ctx.fillStyle = "rgba(70,64,58,0.85)"; // корпус кондиционера
+      ctx.fillRect(wx - 16, wy - 12, 32, 24);
+      ctx.strokeStyle = "rgba(20,14,10,0.6)";
+      ctx.lineWidth = 2;
+      for (let k = 0; k < 4; k++) {
+        ctx.beginPath();
+        ctx.moveTo(wx - 12, wy - 8 + k * 5);
+        ctx.lineTo(wx + 12, wy - 8 + k * 5);
+        ctx.stroke();
+      }
+    }
+    for (const ty of [bandTop + bandH - 8, bandTop - 12]) {
+      ctx.fillStyle = "rgba(58,44,36,0.8)"; // труба через весь фасад
+      ctx.fillRect(0, ty, S, 10);
+      for (let k = 0; k < 6; k++) {
+        ctx.fillStyle = "rgba(90,70,56,0.7)"; // муфта
+        ctx.fillRect((k + 0.3) * (S / 6), ty - 3, 14, 16);
+      }
+    }
+    ctx.strokeStyle = "rgba(40,30,24,0.5)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.32, bandTop - 10);
+    ctx.lineTo(S * 0.32 + 4, T - 40);
+    ctx.stroke(); // капельная проводка
+
+    // 5. Потёки от окон/труб вниз (градиент, тёмные) + кляксы + затемнение к низу.
+    for (let i = 0; i < 22; i++) {
+      const x = rand() * S;
+      const y = bandTop + rand() * bandH;
+      const w = 8 + rand() * 22;
+      const h = 60 + rand() * 180;
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, `rgba(16,11,8,${0.15 + rand() * 0.2})`);
+      g.addColorStop(1, "rgba(16,11,8,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+    }
+    for (let i = 0; i < 16; i++) {
+      ctx.globalAlpha = 0.12 + rand() * 0.16;
+      ctx.fillStyle = "#241a14";
+      ctx.fillRect(rand() * S, rand() * T, 20 + rand() * 50, 16 + rand() * 40);
+    }
+    ctx.globalAlpha = 1;
+    const gDark = ctx.createLinearGradient(0, T * 0.55, 0, T);
+    gDark.addColorStop(0, "rgba(11,14,18,0)");
+    gDark.addColorStop(1, "rgba(11,14,18,0.3)");
+    ctx.fillStyle = gDark;
+    ctx.fillRect(0, T * 0.55, S, T * 0.45);
+
+    // 6. Тусклые таблички (2–3): янтарь/циан × 0.5–0.7 с глифами-штрихами (НЕ буквы).
+    const signs: Array<{ x: number; y: number; c: string }> = [
+      { x: S * 0.18, y: T * 0.24, c: "rgba(255,158,61,0.6)" },
+      { x: S * 0.52, y: T * 0.2, c: "rgba(43,232,216,0.5)" },
+      { x: S * 0.79, y: T * 0.3, c: "rgba(255,158,61,0.55)" },
+    ];
+    for (const s of signs) {
+      ctx.fillStyle = "rgba(16,11,8,0.7)"; // тёмная плашка таблички
+      ctx.fillRect(s.x, s.y, 96, 44);
+      ctx.fillStyle = s.c;
+      ctx.fillRect(s.x + 4, s.y + 4, 88, 36);
+      ctx.fillStyle = "rgba(16,11,8,0.8)"; // «глифы»: штрихи разной длины
+      for (let k = 0; k < 3; k++) {
+        ctx.fillRect(s.x + 12, s.y + 10 + k * 10, 20 + ((k * 17) % 40), 4);
+        ctx.fillRect(s.x + 60, s.y + 10 + k * 10, 10 + ((k * 13) % 20), 4);
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace; // цвета канвы — sRGB-гекса палитры
+    return tex;
+  },
+
+  /**
    * Декаль «пятно старости» на плитах (А2 §4.5): тёмные мягкие кляксы влаги
    * (буро-зелёные радиальные градиенты) + мелкие брызги. Цвет квада тонит
    * instanceColor. 256², texRand, sRGB, прозрачный фон.
@@ -1165,6 +1367,56 @@ const TEX: Record<string, TexFactory> = {
       ctx.fillRect(rand() * S, rand() * S, s, s);
     }
     ctx.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  },
+  /**
+   * Полоса «нижний этаж улицы внизу» (А2.1 §4.3): 2048×256 — тёмное продолжение
+   * фасада ПОД основным полотном (−6.5..−10 м): глухая тёмная кладка, редкие тусклые
+   * огни, трубы, мусор-тени. Без ярких окон — «ниже — темнее». texRand, sRGB.
+   */
+  southFacadeTier: () => {
+    const S = 2048;
+    const T = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = T;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("[assets] нет 2d-контекста для southFacadeTier");
+    const rand = texRand(0xfa2205);
+    // Тёмная кладка: те же тона, что у южного фасада, затемнённые ×0.7.
+    ctx.fillStyle = hex(PALETTE.abyss);
+    ctx.fillRect(0, 0, S, T);
+    const rowH = 26;
+    const dark = ["#322418", "#3e2e22", "#2a1e16", "#4a352a"];
+    for (let ry = 0; ry < T / rowH; ry++) {
+      const shift = ry % 2 === 0 ? 0 : 22;
+      let bx = -shift;
+      while (bx < S) {
+        const bw = 44 + rand() * 26;
+        ctx.globalAlpha = 0.75 + rand() * 0.25;
+        ctx.fillStyle = dark[(rand() * dark.length) | 0];
+        ctx.fillRect(bx + 1.5, ry * rowH + 1.5, bw - 3, rowH - 3);
+        bx += bw;
+      }
+    }
+    ctx.globalAlpha = 1;
+    // Тусклые огни: 5–6 приглушённых окон (янтарь/циан ×0.35) — «жизнь внизу».
+    for (let i = 0; i < 6; i++) {
+      const x = 60 + rand() * (S - 120);
+      const y = 60 + rand() * (T - 120);
+      ctx.fillStyle = rand() < 0.75 ? "rgba(255,158,61,0.35)" : "rgba(43,232,216,0.28)";
+      ctx.fillRect(x, y, 22, 16);
+    }
+    // Труба вдоль полосы + затемнение к низу.
+    ctx.fillStyle = "rgba(46,36,28,0.8)";
+    ctx.fillRect(0, T - 46, S, 12);
+    const g = ctx.createLinearGradient(0, 0, 0, T);
+    g.addColorStop(0, "rgba(11,14,18,0.25)");
+    g.addColorStop(1, "rgba(11,14,18,0.6)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, T);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
@@ -1237,4 +1489,22 @@ export function getTex(key: keyof typeof TEX): THREE.Texture {
     texCache.set(key, t);
   }
   return t;
+}
+
+/**
+ * Центр ячейки окна канвы southFacade в мировых координатах южной стены (А2.1 §4.2).
+ * Формула синхронна генератору канвы (та же сетка FACADE_COLS/ROWS и полоса окон):
+ * светящиеся квады (world.ts) встают ровно «в окна» полотна. Пишет в out, без аллокаций.
+ */
+export function southWindowCellCenter(
+  col: number,
+  row: number,
+  out: { x: number; y: number },
+): void {
+  const SWC = SOUTH_WALL_CONFIG;
+  out.x = -SWC.WALL_W / 2 + ((col + 0.5) / SWC.FACADE_COLS) * SWC.WALL_W;
+  // Полоса окон канвы: y_px 40..440 (высота 400) на полотне 512 px = WALL_H 6.5 м;
+  // верх полотна (y_px 0) = верх стены y 0, низ (512) = y −6.5.
+  const yPx = 40 + ((row + 0.5) * 400) / SWC.FACADE_ROWS;
+  out.y = -(yPx / 512) * SWC.WALL_H;
 }

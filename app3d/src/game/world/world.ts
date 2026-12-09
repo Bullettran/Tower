@@ -13,7 +13,7 @@
 import * as THREE from "three";
 import { GRID_CONFIG, LIGHT_CONFIG, PALETTE, SOUTH_WALL_CONFIG, WATER_CONFIG } from "../config";
 import { CELL, cellToWorld, type LevelMap } from "../core/grid";
-import { getGeo, getMat } from "./assets";
+import { getGeo, getMat, southWindowCellCenter } from "./assets";
 import { buildCityKit } from "./citykit";
 import { SceneLife } from "./life";
 import { PadMarkers } from "./markers";
@@ -179,52 +179,57 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
     worldRoot.add(exitRing);
   }
 
-  /* ---------------- А2: южный фасад поля — окна, нижний ярус «улица внизу» ---------------- */
+  /* ---------------- А2.1: южный фасад — полотно «заброшенный город» + живые огни ---------------- */
   {
     const SW = SOUTH_WALL_CONFIG;
-    const randSouth = mulberry32(GRID_CONFIG.HEIGHT_SEED ^ 0xa217);
 
-    // Обшивка южной грани: кирпичный фасад (декоративный квад поверх deck-короба —
-    // геймплейные плиты не меняются, меняется ВИД ближней стены, §4.1 А2).
-    const wall = new THREE.Mesh(getGeo("wallPlane"), getMat("facadeBrick"));
+    // Полотно «фасад заброшенного города» (декоративный квад поверх deck-короба —
+    // геймплейные плиты не меняются, меняется ВИД ближней стены; А2.1 §4.2).
+    const wall = new THREE.Mesh(getGeo("wallPlane"), getMat("southFacade"));
     wall.scale.set(SW.WALL_W, SW.WALL_H, 1);
     wall.position.set(0, SW.WALL_Y_CENTER, SW.WALL_Z);
     worldRoot.add(wall);
 
-    // Окна на южной грани палуб (z = +14 + отступ): тёплые, часть тёмных (§4.1).
-    const southWins = new THREE.InstancedMesh(
+    // «Живые» огни: 9 светящихся окон-квадов ровно в ячейках канвы (GLOW_CELLS),
+    // позиции — из southWindowCellCenter (та же сетка, что у генератора полотна).
+    // Unlit + instanceColor янтарь × 1.2: bloom-глубина, которой у запечённой канвы нет.
+    const glowWins = new THREE.InstancedMesh(
       getGeo("wallPlane"),
-      getMat("window"),
-      SW.WINDOW_COUNT,
+      getMat("southWindowGlow"),
+      SW.GLOW_CELLS.length,
     );
-    southWins.frustumCulled = false; // стена у ближнего края — culling по bounds не нужен
-    const amber = new THREE.Color(PALETTE.neonAmber);
-    const core = new THREE.Color(PALETTE.neonCore);
-    const tint = new THREE.Color();
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion(); // identity: wallPlane уже смотрит в +z
-    const pos = new THREE.Vector3();
-    const scl = new THREE.Vector3();
-    for (let i = 0; i < SW.WINDOW_COUNT; i++) {
-      const t = (i + 0.5) / SW.WINDOW_COUNT;
-      const x = -24 + t * 48 + (randSouth() - 0.5) * 1.6;
-      const y = SW.WINDOW_Y_MIN + randSouth() * (SW.WINDOW_Y_MAX - SW.WINDOW_Y_MIN);
-      pos.set(x, y, 14 + SW.WINDOW_OFF);
-      scl.set(SW.WINDOW_W, SW.WINDOW_H, 1);
-      m.compose(pos, q, scl);
-      southWins.setMatrixAt(i, m);
-      if (randSouth() < SW.WINDOW_DARK_RATIO) {
-        tint.setScalar(0.06); // тёмное стекло — ловит свет чуть-чуть (как на фасадах Л3)
-      } else {
-        tint.copy(amber).lerp(core, randSouth() * 0.3);
-      }
-      southWins.setColorAt(i, tint);
-    }
-    worldRoot.add(southWins);
+    glowWins.frustumCulled = false; // у ближнего края карты — bounds не считаем
+    const m2 = new THREE.Matrix4();
+    const q2 = new THREE.Quaternion(); // identity: wallPlane уже смотрит в +z
+    const pos2 = new THREE.Vector3();
+    const scl2 = new THREE.Vector3();
+    const cell = { x: 0, y: 0 };
+    const tint2 = new THREE.Color(PALETTE.neonAmber).multiplyScalar(SW.GLOW_TINT);
+    SW.GLOW_CELLS.forEach(([col, row], i) => {
+      southWindowCellCenter(col, row, cell);
+      pos2.set(cell.x, cell.y, SW.WALL_Z + 0.015);
+      scl2.set(SW.GLOW_QUAD_W, SW.GLOW_QUAD_H, 1);
+      m2.compose(pos2, q2, scl2);
+      glowWins.setMatrixAt(i, m2);
+      glowWins.setColorAt(i, tint2);
+    });
+    worldRoot.add(glowWins);
+
+    // Полоса «нижний этаж»: тёмная канва под полотном — город продолжается вниз,
+    // вместо глухой тьмы под стеной (А2.1 §4.3, решение по кадрам: короба невидимы).
+    const tierStrip = new THREE.Mesh(getGeo("wallPlane"), getMat("southFacadeTier"));
+    tierStrip.scale.set(SW.WALL_W, SW.TIER_STRIP_H, 1);
+    tierStrip.position.set(0, SW.TIER_STRIP_Y_CENTER, SW.TIER_STRIP_Z);
+    worldRoot.add(tierStrip);
 
     // Нижний ярус «улица внизу»: тёмные короба южнее поля (ниже DECK_BOTTOM_Y).
     // Материал — тёмный кирпич (А2: backdrop читался чёрной дырой, кирпич ловит
     // тёплый point и даёт фактуру на крупном плане).
+    const randSouth = mulberry32(GRID_CONFIG.HEIGHT_SEED ^ 0xa217); // сид яруса: независимо от полотна
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion(); // identity: wallPlane уже смотрит в +z
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
     const tierYTop = SW.TIER_Y_TOP;
     const tierH = SW.TIER_Y_TOP - SW.TIER_Y_BOTTOM;
     const tiers = new THREE.InstancedMesh(getGeo("box"), getMat("facadeBrick"), SW.TIER_COUNT);
@@ -241,20 +246,23 @@ export function buildWorld(scene: THREE.Scene, level: LevelMap): World {
     }
     worldRoot.add(tiers);
 
-    // Окна яруса: тёплые редкие на южных гранях коробов — «обжитая улица внизу».
+    // Окна яруса: тёплые на южных гранях коробов — «обжитая улица внизу».
     const tierWins = new THREE.InstancedMesh(
       getGeo("wallPlane"),
       getMat("window"),
       SW.TIER_WINDOW_COUNT,
     );
     tierWins.frustumCulled = false;
+    const amber = new THREE.Color(PALETTE.neonAmber);
+    const core = new THREE.Color(PALETTE.neonCore);
+    const tint = new THREE.Color();
     for (let i = 0; i < SW.TIER_WINDOW_COUNT; i++) {
       const tier = i % SW.TIER_COUNT;
       const tt = (i + 0.5) / SW.TIER_WINDOW_COUNT;
       const tx = SW.TIER_X[0] + ((tier + 0.5) / SW.TIER_COUNT) * (SW.TIER_X[1] - SW.TIER_X[0]);
       const tz = SW.TIER_Z[0] + ((tier * 7 + 3) % 5) / 5 * (SW.TIER_Z[1] - SW.TIER_Z[0]);
       pos.set(tx + (randSouth() - 0.5) * 3, tierYTop - 1.2 - (tt - 0.5) * 2.5, tz + 2.6 + SW.WINDOW_OFF);
-      scl.set(SW.WINDOW_W, SW.WINDOW_H, 1);
+      scl.set(SW.TIER_WINDOW_W, SW.TIER_WINDOW_H, 1);
       m.compose(pos, q, scl);
       tierWins.setMatrixAt(i, m);
       tint.copy(amber).lerp(core, randSouth() * 0.25);
